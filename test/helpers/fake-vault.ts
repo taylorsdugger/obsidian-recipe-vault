@@ -135,6 +135,31 @@ export function makeFakeApp(vault: FakeVault) {
       getFileCache(file: TFile) {
         return { frontmatter: readFrontmatter(vault.text(file.path)) };
       },
+      /**
+       * Close to Obsidian's link resolution: the exact path, else the path
+       * next to the source note, else any file whose path ends with the link
+       * (`pie.jpg` finds `Recipes/images/pie.jpg`), nearest the note first.
+       */
+      getFirstLinkpathDest(linkpath: string, sourcePath: string) {
+        const exact = vault.getAbstractFileByPath(linkpath);
+        if (exact instanceof TFile) return exact;
+        const dir = sourcePath.includes("/")
+          ? sourcePath.slice(0, sourcePath.lastIndexOf("/"))
+          : "";
+        const near = vault.getAbstractFileByPath(
+          dir ? `${dir}/${linkpath}` : linkpath,
+        );
+        if (near instanceof TFile) return near;
+        const lower = linkpath.toLowerCase();
+        const matches = vault
+          .getFiles()
+          .filter((f) => f.path.toLowerCase().endsWith(`/${lower}`));
+        return (
+          matches.find((f) => f.path.startsWith(`${dir}/`)) ??
+          matches[0] ??
+          null
+        );
+      },
     },
     fileManager: {
       // Only ever called to add simple scalar keys, so write them as lines
