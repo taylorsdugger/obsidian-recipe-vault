@@ -293,6 +293,7 @@ export class CooklangView extends TextFileView {
           this.app.vault,
           this.file,
           (Array.isArray(imageMeta) ? imageMeta[0] : imageMeta) ?? "",
+          this.app.metadataCache,
         )
       : null;
     const file = this.file;
