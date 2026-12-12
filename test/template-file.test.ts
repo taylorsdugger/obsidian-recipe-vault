@@ -70,6 +70,35 @@ describe("template file", () => {
     expect(note).not.toMatch(/^photo:/m);
   });
 
+  it("still fills in a template file Obsidian re-saved as YAML (#47)", async () => {
+    const { vault, save } = setup({ recipeTemplateFile: "Templates/Recipe" });
+    const mangled = [
+      "---",
+      "cssclasses: recipe-note",
+      "tags:",
+      "  - recipe",
+      "date_added:",
+      '  "{ magicTime }":',
+      "cook_time:",
+      '  "{ magicTime totalTime }":',
+      "url:",
+      '  "{ url }":',
+      'photo: "{{photoFrontmatter image}}"',
+      "---",
+      "",
+      "# {{{name}}}",
+      "",
+    ].join("\n");
+    await vault.seed("Templates/Recipe.md", mangled);
+
+    const note = await save();
+    expect(note).toMatch(/^date_added: \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/m);
+    expect(note).not.toContain("{ magicTime }");
+    expect(note).not.toContain("{ url }");
+    // The template file itself isn't rewritten.
+    expect(vault.text("Templates/Recipe.md")).toBe(mangled);
+  });
+
   it("falls back to the settings template when the file is gone", async () => {
     const { save } = setup({ recipeTemplateFile: "Templates/Missing.md" });
 

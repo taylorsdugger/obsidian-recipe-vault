@@ -10,18 +10,24 @@ import { firstYield } from "../nutrition";
 // Fields the plugin needs (cssclasses, cook_time, the photo) are backfilled by
 // `ensureRequiredRecipeFrontmatter`, so a saved template never has to be reset
 // when this one gains one.
+//
+// The front matter placeholders are quoted so the template is plain YAML. A
+// bare `{{author}}` is a YAML flow mapping, and Obsidian's Properties panel
+// rewrites it into a nested key the first time someone edits the template
+// file there (#47). `servings` stays bare so it lands as a number;
+// `repairTemplateFrontmatter` covers it.
 
 export const DEFAULT_TEMPLATE = `---
 cssclasses: recipe-note
 tags: 
 - recipe 
-date_added: {{magicTime}}
-created: {{datePublished}}
-meal_type: {{recipeCategory}}
-author: {{author}}
-cook_time: {{magicTime totalTime}}
+date_added: "{{magicTime}}"
+created: "{{datePublished}}"
+meal_type: "{{recipeCategory}}"
+author: "{{author}}"
+cook_time: "{{magicTime totalTime}}"
 servings: {{servings recipeYield}}
-url: {{url}}
+url: "{{url}}"
 photo: "{{photoFrontmatter image}}"
 times_made: 0
 last_made:
@@ -84,6 +90,60 @@ last_made:
  */
 export function migrateImageLink(template: string): string {
   return template.split("]({{image}})").join("]({{imageLink image}})");
+}
+
+/**
+ * Put back the placeholders a YAML round trip took out of a template's front
+ * matter.
+ *
+ * A bare `key: {{author}}` is valid YAML: a flow mapping inside a flow
+ * mapping. So when Obsidian's Properties panel (or any plugin that rewrites
+ * front matter) saves the template file, it comes back as
+ *
+ *     key:
+ *       "{ author }":
+ *
+ * which Handlebars no longer sees, and every import after that writes the
+ * braces out as they are (#47). This turns those pairs back into
+ * `key: {{author}}`. Anything else in the template is left alone.
+ */
+export function repairTemplateFrontmatter(template: string): string {
+  if (!template.startsWith("---")) return template;
+  const end = template.indexOf("\n---", 3);
+  if (end === -1) return template;
+
+  const head = template.slice(0, end);
+  const repaired = head
+    .replace(MANGLED_VALUE, (_m, key: string, dq?: string, sq?: string) => {
+      return `${key}: ${restorePlaceholder(dq, sq)}`;
+    })
+    .replace(MANGLED_ITEM, (_m, dash: string, dq?: string, sq?: string) => {
+      return `${dash}${restorePlaceholder(dq, sq)}`;
+    });
+  return repaired === head ? template : repaired + template.slice(end);
+}
+
+// The key a serializer writes for a flow mapping: `"{ author }"`, or single
+// quoted when the placeholder has a double quote in it.
+const MANGLED_KEY = String.raw`(?:"\{ ((?:[^"\\\n]|\\.)*?) \}"|'\{ ((?:[^'\n]|'')*?) \}')`;
+const MANGLED_TAIL = String.raw`:(?:[ \t]+(?:null|~))?[ \t]*(?=\r?$)`;
+const MANGLED_VALUE = new RegExp(
+  String.raw`^([ \t]*[^\s:#-][^:\n]*):[ \t]*\r?\n[ \t]+${MANGLED_KEY}${MANGLED_TAIL}`,
+  "gm",
+);
+const MANGLED_ITEM = new RegExp(
+  String.raw`^([ \t]*-[ \t]+)${MANGLED_KEY}${MANGLED_TAIL}`,
+  "gm",
+);
+
+function restorePlaceholder(dq?: string, sq?: string): string {
+  const inner =
+    dq !== undefined
+      ? dq.replace(/\\(.)/g, "$1")
+      : (sq ?? "").replace(/''/g, "'");
+  // `{{{name}}}` nests one level deeper and comes back as `? { name }`.
+  const triple = inner.match(/^\? \{ (.*) \}$/);
+  return triple ? `{{{${triple[1]}}}}` : `{{${inner}}}`;
 }
 
 /**
@@ -176,7 +236,8 @@ export function createRecipeRenderer(
         return dateFormat(new Date(value), "yyyy-mm-dd HH:MM");
       }
       if (value.trim().startsWith("PT")) {
-        return formatIsoDuration(value);
+        // Trimmed: inside the template's quotes a trailing space would stick.
+        return formatIsoDuration(value).trim();
       }
       try {
         return dateFormat(new Date(), value);

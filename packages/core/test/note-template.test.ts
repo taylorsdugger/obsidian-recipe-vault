@@ -5,6 +5,7 @@ import {
   DEFAULT_TEMPLATE,
   createRecipeRenderer,
   migrateImageLink,
+  repairTemplateFrontmatter,
 } from "../src";
 
 const recipe = {
@@ -29,12 +30,12 @@ describe("createRecipeRenderer with DEFAULT_TEMPLATE", () => {
   const md = render(recipe);
 
   it("renders frontmatter through the helpers", () => {
-    expect(md).toContain("cook_time: 1h 30m");
+    expect(md).toContain('cook_time: "1h 30m"');
     expect(md).toContain('photo: "https://x.test/soup.jpg"');
-    expect(md).toContain("created: 2024-03-01");
-    expect(md).toMatch(/date_added: \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
-    expect(md).toContain("author: Nora");
-    expect(md).toContain("meal_type: Dinner");
+    expect(md).toContain('created: "2024-03-01');
+    expect(md).toMatch(/date_added: "\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/);
+    expect(md).toContain('author: "Nora"');
+    expect(md).toContain('meal_type: "Dinner"');
   });
 
   it("renders the body sections", () => {
@@ -60,9 +61,7 @@ describe("createRecipeRenderer with DEFAULT_TEMPLATE", () => {
 
   it("encodes emoji, quotes and parens in a local body image", () => {
     const out = render({ ...recipe, image: "🍳 Pics/Mom's-(Best)-Pie.jpg" });
-    expect(out).toContain(
-      "](%F0%9F%8D%B3%20Pics/Mom%27s-%28Best%29-Pie.jpg)",
-    );
+    expect(out).toContain("](%F0%9F%8D%B3%20Pics/Mom%27s-%28Best%29-Pie.jpg)");
   });
 
   it("does not HTML-escape the photo frontmatter", () => {
@@ -104,9 +103,7 @@ describe("helpers", () => {
     expect(createRecipeRenderer("{{magicTime}}")({})).toMatch(
       /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
     );
-    expect(createRecipeRenderer("{{magicTime t}}")({ t: "PT45M" })).toBe(
-      "45m ",
-    );
+    expect(createRecipeRenderer("{{magicTime t}}")({ t: "PT45M" })).toBe("45m");
     expect(
       createRecipeRenderer("{{magicTime t 'yyyy'}}")({ t: "2024-03-01" }),
     ).toBe("2024");
@@ -124,5 +121,107 @@ describe("migrateImageLink", () => {
 
   it("leaves the current default template alone", () => {
     expect(migrateImageLink(DEFAULT_TEMPLATE)).toBe(DEFAULT_TEMPLATE);
+  });
+});
+
+describe("repairTemplateFrontmatter (#47)", () => {
+  // What Obsidian left of the old default template's front matter in #47.
+  const MANGLED = [
+    "---",
+    "cssclasses: recipe-note",
+    "tags:",
+    "  - recipe",
+    "date_added:",
+    '  "{ magicTime }":',
+    "created:",
+    '  "{ datePublished }":',
+    "meal_type:",
+    '  "{ recipeCategory }":',
+    "author:",
+    '  "{ author }":',
+    "cook_time:",
+    '  "{ magicTime totalTime }":',
+    "servings:",
+    '  "{ servings recipeYield }":',
+    "url:",
+    '  "{ url }":',
+    'photo: "{{photoFrontmatter image}}"',
+    "times_made: 0",
+    "last_made:",
+    "---",
+    "",
+    "# {{{name}}}",
+    "",
+  ].join("\n");
+
+  it("puts the placeholders back", () => {
+    const fixed = repairTemplateFrontmatter(MANGLED);
+    expect(fixed).toContain("date_added: {{magicTime}}");
+    expect(fixed).toContain("cook_time: {{magicTime totalTime}}");
+    expect(fixed).toContain("servings: {{servings recipeYield}}");
+    expect(fixed).toContain("url: {{url}}");
+    expect(fixed).not.toContain('"{ ');
+    // The rest is as it was.
+    expect(fixed).toContain("tags:\n  - recipe\n");
+    expect(fixed).toContain('photo: "{{photoFrontmatter image}}"');
+    expect(fixed).toContain("last_made:\n---\n\n# {{{name}}}\n");
+  });
+
+  it("renders a repaired template like a good one", () => {
+    const md = createRecipeRenderer(repairTemplateFrontmatter(MANGLED))(recipe);
+    expect(md).toContain("author: Nora");
+    expect(md).toContain("meal_type: Dinner");
+    expect(md).toContain("cook_time: 1h 30m");
+    expect(md).toContain("url: https://x.test/soup");
+    expect(md).toMatch(/date_added: \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  });
+
+  it("handles the other shapes a serializer writes", () => {
+    const fixed = repairTemplateFrontmatter(
+      [
+        "---",
+        "a:",
+        '  "{ author }": null',
+        "b:",
+        "  '{ magicTime datePublished \"yyyy-mm-dd\" }': null",
+        "c:",
+        "  \"{ magicTime datePublished 'yyyy' }\": null",
+        "title:",
+        '  "{ ? { name } }": null',
+        "tags:",
+        '  - "{ keywords }": null',
+        "---",
+        "",
+      ].join("\r\n"),
+    );
+    expect(fixed).toContain("a: {{author}}\r\n");
+    expect(fixed).toContain('b: {{magicTime datePublished "yyyy-mm-dd"}}\r\n');
+    expect(fixed).toContain("c: {{magicTime datePublished 'yyyy'}}\r\n");
+    expect(fixed).toContain("title: {{{name}}}\r\n");
+    expect(fixed).toContain("  - {{keywords}}\r\n");
+  });
+
+  it("leaves a healthy template alone", () => {
+    expect(repairTemplateFrontmatter(DEFAULT_TEMPLATE)).toBe(DEFAULT_TEMPLATE);
+    const nested = '---\nmeta:\n  source: web\n---\n\n"{ not this }":\n';
+    expect(repairTemplateFrontmatter(nested)).toBe(nested);
+    expect(repairTemplateFrontmatter("# No front matter")).toBe(
+      "# No front matter",
+    );
+  });
+});
+
+describe("DEFAULT_TEMPLATE front matter", () => {
+  it("quotes its placeholders so a YAML round trip keeps them (#47)", () => {
+    const head = DEFAULT_TEMPLATE.slice(
+      0,
+      DEFAULT_TEMPLATE.indexOf("\n---", 4),
+    );
+    const bare = head
+      .split("\n")
+      .filter((line) => /:\s*\{\{/.test(line))
+      .map((line) => line.split(":", 1)[0]);
+    // A number, so it stays bare. The repair covers it.
+    expect(bare).toEqual(["servings"]);
   });
 });

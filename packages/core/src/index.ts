@@ -127,6 +127,7 @@ export {
   createRecipeRenderer,
   formatImageLink,
   migrateImageLink,
+  repairTemplateFrontmatter,
 } from "./note/template";
 
 export type {

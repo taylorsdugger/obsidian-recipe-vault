@@ -93,6 +93,7 @@ import {
   noteToJsonLd,
   parseRecipeSections,
   readRecipeVaultState,
+  repairTemplateFrontmatter,
   replaceRecipeSections,
   parseShoppingListMarkdown,
   removeCheckedItems,
@@ -381,8 +382,11 @@ export default class RecipeVault extends Plugin {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) {
       // Same patch the settings template gets on load, applied in memory so
-      // the user's file is never rewritten.
-      return migrateImageLink(await this.app.vault.cachedRead(file));
+      // the user's file is never rewritten. The front matter repair is for a
+      // template file Obsidian has re-saved as YAML (#47).
+      return repairTemplateFrontmatter(
+        migrateImageLink(await this.app.vault.cachedRead(file)),
+      );
     }
 
     // Once per path, so a folder import doesn't stack one per recipe.
