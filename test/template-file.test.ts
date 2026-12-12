@@ -122,6 +122,36 @@ describe("template file", () => {
     );
   });
 
+  it("quotes the front matter placeholders in a created template file (#47)", async () => {
+    const { vault, plugin, save } = setup({
+      recipeTemplate: [
+        "---",
+        "cssclasses: recipe-note",
+        "author: {{author}}",
+        "cook_time: {{magicTime totalTime}}",
+        "servings: {{servings recipeYield}}",
+        'photo: "{{photoFrontmatter image}}"',
+        "---",
+        "",
+        "# {{{name}}}",
+        "",
+      ].join("\n"),
+    });
+
+    await plugin.createTemplateFile();
+    const template = vault.text("Recipe Vault template.md");
+    expect(template).toContain('author: "{{author}}"');
+    expect(template).toContain('cook_time: "{{magicTime totalTime}}"');
+    expect(template).toContain("servings: {{servings recipeYield}}");
+    // The template in settings is left as it was.
+    expect(plugin.settings.recipeTemplate).toContain("author: {{author}}\n");
+
+    // And it still renders.
+    const note = await save();
+    expect(note).toContain("# Apple Pie");
+    expect(note).not.toContain("{{");
+  });
+
   it("doesn't treat the template file as a recipe", async () => {
     const { vault, plugin } = setup({
       recipeTemplateFile: "Recipes/Template.md",

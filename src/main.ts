@@ -93,6 +93,7 @@ import {
   noteToJsonLd,
   parseRecipeSections,
   readRecipeVaultState,
+  quoteTemplatePlaceholders,
   repairTemplateFrontmatter,
   replaceRecipeSections,
   parseShoppingListMarkdown,
@@ -414,7 +415,12 @@ export default class RecipeVault extends Plugin {
     }
 
     try {
-      await this.app.vault.create(path, this.settings.recipeTemplate);
+      // Quoted, so the Properties panel shows the placeholders as text and
+      // an edit there doesn't save them as objects (#47).
+      await this.app.vault.create(
+        path,
+        quoteTemplatePlaceholders(this.settings.recipeTemplate),
+      );
     } catch (err) {
       console.error("Recipe Vault: failed to create template file", err);
       new Notice("Recipe Vault: couldn't create the template file.");

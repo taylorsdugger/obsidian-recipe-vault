@@ -5,6 +5,7 @@ import {
   DEFAULT_TEMPLATE,
   createRecipeRenderer,
   migrateImageLink,
+  quoteTemplatePlaceholders,
   repairTemplateFrontmatter,
 } from "../src";
 
@@ -223,5 +224,57 @@ describe("DEFAULT_TEMPLATE front matter", () => {
       .map((line) => line.split(":", 1)[0]);
     // A number, so it stays bare. The repair covers it.
     expect(bare).toEqual(["servings"]);
+  });
+});
+
+describe("quoteTemplatePlaceholders (#47)", () => {
+  // The default template's front matter before its placeholders were quoted.
+  // It's what existing installs still have saved in settings.
+  const OLD_DEFAULT = DEFAULT_TEMPLATE.replace(
+    /^(date_added|created|meal_type|author|cook_time|url): "(\{\{.*\}\})"$/gm,
+    "$1: $2",
+  );
+
+  it("turns the old default template into the current one", () => {
+    expect(OLD_DEFAULT).toContain("author: {{author}}\n");
+    expect(quoteTemplatePlaceholders(OLD_DEFAULT)).toBe(DEFAULT_TEMPLATE);
+  });
+
+  it("only touches bare front matter placeholders", () => {
+    const template = [
+      "---",
+      "author: {{author}}",
+      "servings: {{servings recipeYield}}",
+      "title: {{{name}}}",
+      'when: {{magicTime datePublished "yyyy-mm-dd"}}',
+      "note: by {{author}}",
+      'photo: "{{photoFrontmatter image}}"',
+      "last_made:",
+      "---",
+      "",
+      "author: {{author}}",
+      "",
+    ].join("\r\n");
+    expect(quoteTemplatePlaceholders(template)).toBe(
+      [
+        "---",
+        'author: "{{author}}"',
+        "servings: {{servings recipeYield}}",
+        "title: {{{name}}}",
+        "when: '{{magicTime datePublished \"yyyy-mm-dd\"}}'",
+        "note: by {{author}}",
+        'photo: "{{photoFrontmatter image}}"',
+        "last_made:",
+        "---",
+        "",
+        "author: {{author}}",
+        "",
+      ].join("\r\n"),
+    );
+  });
+
+  it("leaves a quoted template and one with no front matter alone", () => {
+    expect(quoteTemplatePlaceholders(DEFAULT_TEMPLATE)).toBe(DEFAULT_TEMPLATE);
+    expect(quoteTemplatePlaceholders("# {{name}}\n")).toBe("# {{name}}\n");
   });
 });

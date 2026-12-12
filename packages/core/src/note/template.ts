@@ -123,6 +123,34 @@ export function repairTemplateFrontmatter(template: string): string {
   return repaired === head ? template : repaired + template.slice(end);
 }
 
+/**
+ * Quote the bare `key: {{placeholder}}` values in a template's front matter,
+ * so the template is plain YAML. Obsidian's Properties panel shows a bare one
+ * as an object, and saves it that way on the next edit (#47). For a template
+ * that is about to become a note in the vault.
+ *
+ * `servings` stays bare so it lands as a number, same as `DEFAULT_TEMPLATE`.
+ * A `{{{raw}}}` value is left alone too: its text isn't escaped, so a quote
+ * in it would break the YAML string.
+ */
+export function quoteTemplatePlaceholders(template: string): string {
+  if (!template.startsWith("---")) return template;
+  const end = template.indexOf("\n---", 3);
+  if (end === -1) return template;
+
+  const head = template.slice(0, end);
+  const quoted = head.replace(
+    /^([ \t]*[^\s:#-][^:\n]*:[ \t]+)(\{\{(?!\{)[^{}\n]*\}\})[ \t]*(?=\r?$)/gm,
+    (line: string, key: string, placeholder: string) => {
+      if (/^\{\{\s*servings\b/.test(placeholder)) return line;
+      if (!placeholder.includes('"')) return `${key}"${placeholder}"`;
+      if (!placeholder.includes("'")) return `${key}'${placeholder}'`;
+      return line;
+    },
+  );
+  return quoted === head ? template : quoted + template.slice(end);
+}
+
 // The key a serializer writes for a flow mapping: `"{ author }"`, or single
 // quoted when the placeholder has a double quote in it.
 const MANGLED_KEY = String.raw`(?:"\{ ((?:[^"\\\n]|\\.)*?) \}"|'\{ ((?:[^'\n]|'')*?) \}')`;
