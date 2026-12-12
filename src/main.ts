@@ -93,6 +93,8 @@ import {
   noteToJsonLd,
   parseRecipeSections,
   readRecipeVaultState,
+  quoteTemplatePlaceholders,
+  repairTemplateFrontmatter,
   replaceRecipeSections,
   parseShoppingListMarkdown,
   removeCheckedItems,
@@ -381,8 +383,11 @@ export default class RecipeVault extends Plugin {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) {
       // Same patch the settings template gets on load, applied in memory so
-      // the user's file is never rewritten.
-      return migrateImageLink(await this.app.vault.cachedRead(file));
+      // the user's file is never rewritten. The front matter repair is for a
+      // template file Obsidian has re-saved as YAML (#47).
+      return repairTemplateFrontmatter(
+        migrateImageLink(await this.app.vault.cachedRead(file)),
+      );
     }
 
     // Once per path, so a folder import doesn't stack one per recipe.
@@ -410,7 +415,12 @@ export default class RecipeVault extends Plugin {
     }
 
     try {
-      await this.app.vault.create(path, this.settings.recipeTemplate);
+      // Quoted, so the Properties panel shows the placeholders as text and
+      // an edit there doesn't save them as objects (#47).
+      await this.app.vault.create(
+        path,
+        quoteTemplatePlaceholders(this.settings.recipeTemplate),
+      );
     } catch (err) {
       console.error("Recipe Vault: failed to create template file", err);
       new Notice("Recipe Vault: couldn't create the template file.");
