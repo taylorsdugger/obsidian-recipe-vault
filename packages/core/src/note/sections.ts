@@ -28,10 +28,29 @@ export interface ParsedRecipeSections {
  */
 const RECIPE_SECTION_NAME = /^(ingredients?|instructions|notes?)$/i;
 
-/** A heading line's level and text: `#### Preparation ##` is 4, "Preparation". */
+/**
+ * A heading line's level and text: `#### Preparation ##` is 4, "Preparation".
+ *
+ * Scanned by hand rather than with one regex. The obvious regex has
+ * overlapping quantifiers around the optional closing `#`s and backtracks
+ * badly on a long run of spaces, and heading text can come from an imported
+ * page's section name.
+ */
 function headingOf(line: string): { level: number; text: string } | null {
-  const m = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line);
-  return m ? { level: m[1].length, text: m[2] } : null;
+  let level = 0;
+  while (line[level] === "#") level++;
+  if (level < 1 || level > 6) return null;
+  if (line[level] !== " " && line[level] !== "\t") return null;
+
+  let text = line.slice(level).trim();
+  // A closing run of `#`s only counts when a space comes before it, so
+  // `#### C#` keeps its name.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  if (end === 0 || text[end - 1] === " " || text[end - 1] === "\t") {
+    text = text.slice(0, end).trim();
+  }
+  return { level, text };
 }
 
 /**

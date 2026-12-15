@@ -68,6 +68,21 @@ describe("parseSectionItems", () => {
     });
   });
 
+  it("keeps a # that's part of the heading's name", () => {
+    expect(parseSectionItems("#### C#\n- Play.", false).groups).toEqual(["C#"]);
+  });
+
+  it("reads a heading made to backtrack quickly", () => {
+    // An imported section name lands in a #### line. The regex this replaced
+    // took 11 seconds on this shape at 4,000 of each.
+    const run = 4_000;
+    const name = `${" ".repeat(run)}${"#".repeat(run)}${" ".repeat(run)}x`;
+    const body = `#### ${name}\n- Step.`;
+    const started = Date.now();
+    expect(parseSectionItems(body, false).groups).toEqual([name.trim()]);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it("leaves sub-headings out of the plain list", () => {
     const body = "#### For the sauce\n- [ ] 1 tomato";
     expect(parseSectionList(body, true)).toEqual(["1 tomato"]);
