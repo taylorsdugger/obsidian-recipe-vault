@@ -16,6 +16,52 @@ export type ParseOptions = CleanNameOptions;
 export interface FetchOptions extends ParseOptions, FetchPageOptions {}
 
 /**
+ * `JSON.parse`, plus one retry for a common way sites break their ld+json:
+ * a raw line break or tab inside a string. inspiredtaste.net pastes the
+ * author's multi-line bio straight into the Recipe block, so strict parsing
+ * throws and the whole recipe is lost. Returns undefined if it still fails.
+ */
+function parseLenientJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    try {
+      return JSON.parse(escapeControlCharsInStrings(text));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/**
+ * Escape control characters that sit inside JSON strings. The ones between
+ * tokens are plain whitespace and have to stay as they are.
+ */
+function escapeControlCharsInStrings(text: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      } else if (ch < " ") {
+        out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+        continue;
+      }
+    } else if (ch === '"') {
+      inString = true;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
  * Parse every schema.org Recipe out of a page's HTML and normalize it for
  * templating. `url` is the original URL including any fragment — the WPRM
  * notes fallback uses the fragment to pick the right recipe card.
@@ -32,12 +78,10 @@ export function parseRecipesFromHtml(
   const blocks: unknown[] = [];
   $('script[type="application/ld+json"]').each((i, el) => {
     const content = $(el).text()?.trim();
-    try {
-      blocks.push(JSON.parse(content));
-    } catch {
-      // Skip malformed ld+json blocks; other scripts on the page may still
-      // contain a valid Recipe entry.
-    }
+    const block = parseLenientJson(content);
+    // Skip malformed ld+json blocks; other scripts on the page may still
+    // contain a valid Recipe entry.
+    if (block !== undefined) blocks.push(block);
   });
 
   const jsonLdOpts = {
