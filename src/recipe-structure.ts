@@ -43,6 +43,31 @@ const IMAGE_LINE = /^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]*\))\s*$/;
 const META_LINE = /^\s*>\s*\[!recipe-meta\]/i;
 const TASK_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)(.)(\].*)$/;
 
+/**
+ * A heading line's level and text: `#### Preparation ##` is 4, "Preparation".
+ * Null when the line isn't a heading.
+ *
+ * Scanned by hand rather than with one regex. The obvious regex has
+ * overlapping quantifiers around the optional closing `#`s, and a line of
+ * spaces, then `#`s, then spaces took 11 seconds at 4,000 of each. Imported
+ * notes carry a page's section names as `####` lines.
+ */
+export function parseHeading(
+  line: string,
+): { level: number; text: string } | null {
+  let level = 0;
+  while (line[level] === "#") level++;
+  if (level < 1 || level > 6 || !/\s/.test(line[level] ?? "")) return null;
+
+  let text = line.slice(level).trim();
+  // A closing run of `#`s only counts when a space comes before it, so
+  // `#### C#` keeps its name.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  if (end === 0 || /\s/.test(text[end - 1])) text = text.slice(0, end).trim();
+  return { level, text };
+}
+
 function scanHeadings(lines: string[]): { headings: Heading[]; body: number } {
   const headings: Heading[] = [];
   let i = 0;
@@ -65,8 +90,8 @@ function scanHeadings(lines: string[]): { headings: Heading[]; body: number } {
       continue;
     }
     if (fence !== null) continue;
-    const m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (m) headings.push({ line: i, level: m[1].length, text: m[2] });
+    const heading = parseHeading(line);
+    if (heading) headings.push({ line: i, ...heading });
   }
   return { headings, body };
 }
@@ -245,9 +270,9 @@ export function cookSteps(markdown: string, range: LineRange): CookStep[] {
       lastWasBlank = true;
       continue;
     }
-    const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw);
+    const heading = parseHeading(raw);
     if (heading) {
-      group = heading[1];
+      group = heading.text;
       lastWasBlank = true;
       continue;
     }
