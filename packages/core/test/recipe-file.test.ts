@@ -55,6 +55,8 @@ describe("readRecipeFile", () => {
       sourceFile: "",
       ingredients: ["2 eggs", "250 ml milk", "1 tbsp butter, melted"],
       instructions: ["Whisk eggs and milk in a bowl.", "Fry in butter."],
+      ingredientGroups: ["", "", ""],
+      instructionGroups: ["", "Cook"],
       notes: ["Rest the batter."],
       nutrition: null,
       servingSize: "",
@@ -112,6 +114,37 @@ describe("readRecipeFile", () => {
       timesMade: 0,
       ingredients: ["2 slices bread"],
       instructions: ["Toast the bread."],
+    });
+  });
+
+  it("reads the steps under a sectioned recipe's sub-headings", () => {
+    // WP Recipe Maker pages send their steps as HowToSections, and the
+    // default template writes each one as a #### heading. The steps used to
+    // stop at the first of those, so the recipe came back with none.
+    const md = createRecipeRenderer(DEFAULT_TEMPLATE)({
+      name: "Tofu Curry",
+      recipeIngredient: ["1 block tofu"],
+      recipeInstructions: [
+        {
+          name: "Preparation",
+          itemListElement: [{ text: "Dice the tofu." }, { text: "Marinate." }],
+        },
+        {
+          name: "How to make Tofu Curry",
+          itemListElement: [{ text: "Fry the onions." }],
+        },
+      ],
+      recipeNotes: ["Use firm tofu."],
+    });
+    const summary = readRecipeFile("Recipes/Tofu Curry.md", md);
+    expect(summary).toMatchObject({
+      instructions: ["Dice the tofu.", "Marinate.", "Fry the onions."],
+      instructionGroups: [
+        "Preparation",
+        "Preparation",
+        "How to make Tofu Curry",
+      ],
+      notes: ["Use firm tofu."],
     });
   });
 });

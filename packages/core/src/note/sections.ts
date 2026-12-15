@@ -8,34 +8,70 @@ export interface MarkdownSectionRange {
 export interface ParsedRecipeSections {
   recipeIngredient: string[];
   recipeInstructions: string[];
+  /**
+   * The sub-heading each ingredient sits under ("For the sauce"), or "" for
+   * none. Same length and order as `recipeIngredient`.
+   */
+  ingredientGroups: string[];
+  /**
+   * The sub-heading each step sits under ("Preparation"), or "" for none.
+   * Same length and order as `recipeInstructions`.
+   */
+  instructionGroups: string[];
   ingredientRange: MarkdownSectionRange;
   instructionRange: MarkdownSectionRange;
 }
 
 /**
+ * The recipe's own section names. A heading with one of these names always
+ * starts a new section, even when it's nested deeper than the one before it.
+ */
+const RECIPE_SECTION_NAME = /^(ingredients?|instructions|notes?)$/i;
+
+/** A heading line's level and text: `#### Preparation ##` is 4, "Preparation". */
+function headingOf(line: string): { level: number; text: string } | null {
+  const m = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line);
+  return m ? { level: m[1].length, text: m[2] } : null;
+}
+
+/**
  * Locate a section by heading text at any level (`#` to `######`). The body
- * runs from the end of the heading line to the next heading of any level, or
- * the end of the note.
+ * runs from the end of the heading line to the next heading at the same level
+ * or higher, or the end of the note. A deeper heading is a sub-heading and
+ * stays in the body, so `#### Preparation` under `### Instructions` groups
+ * steps instead of ending them. The one exception is a deeper heading named
+ * like a recipe section, which still ends it.
  */
 export function findMarkdownSection(
   markdown: string,
   sectionTitle: string,
 ): MarkdownSectionRange | null {
   const escapedTitle = sectionTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const headingRegex = new RegExp(`^#{1,6}\\s+${escapedTitle}\\s*$`, "im");
+  const headingRegex = new RegExp(`^(#{1,6})\\s+${escapedTitle}\\s*$`, "im");
   const headingMatch = headingRegex.exec(markdown);
   if (!headingMatch || headingMatch.index === undefined) {
     return null;
   }
 
+  const level = headingMatch[1].length;
   const headingStart = headingMatch.index;
   const headingEnd = headingStart + headingMatch[0].length;
-  const afterHeading = markdown.slice(headingEnd);
-  const nextHeadingMatch = /\n#{1,6}\s+/.exec(afterHeading);
-  const bodyEnd =
-    nextHeadingMatch && nextHeadingMatch.index !== undefined
-      ? headingEnd + nextHeadingMatch.index
-      : markdown.length;
+
+  let bodyEnd = markdown.length;
+  let lineStart = markdown.indexOf("\n", headingEnd);
+  while (lineStart !== -1) {
+    const next = markdown.indexOf("\n", lineStart + 1);
+    const line = markdown.slice(lineStart + 1, next === -1 ? undefined : next);
+    const heading = headingOf(line.trimEnd());
+    if (
+      heading &&
+      (heading.level <= level || RECIPE_SECTION_NAME.test(heading.text))
+    ) {
+      bodyEnd = lineStart;
+      break;
+    }
+    lineStart = next;
+  }
 
   return {
     headingEnd,
@@ -49,37 +85,62 @@ function isThematicBreak(line: string): boolean {
   return /^([-*_])(\s*\1){2,}$/.test(line);
 }
 
+/** A section's lines, and the sub-heading each one sits under. */
+export interface SectionItems {
+  items: string[];
+  /** Same length and order as `items`. "" before any sub-heading. */
+  groups: string[];
+}
+
 /**
  * Turn a section body into clean lines. Ingredient lines drop the `- [ ]`
  * checkbox; instruction lines drop `-`, `*`, or `1.` list markers.
+ *
+ * Sub-headings (`#### Preparation`) aren't lines. Each line carries the last
+ * one above it in `groups` instead.
  *
  * Horizontal rules are dropped rather than parsed. The default template puts a
  * `-----` between the instructions and `## Notes`, and a section body runs to
  * the next heading, so without this the rule loses its first dash to the
  * list-marker strip and shows up as a final `----` step.
  */
+export function parseSectionItems(
+  sectionBody: string,
+  isIngredients: boolean,
+): SectionItems {
+  const items: string[] = [];
+  const groups: string[] = [];
+  let group = "";
+  for (const raw of sectionBody.split("\n")) {
+    const line = raw.trim();
+    if (!line || isThematicBreak(line)) continue;
+    const heading = headingOf(line);
+    if (heading) {
+      group = heading.text;
+      continue;
+    }
+    const item = isIngredients
+      ? line
+          .replace(/^-\s*\[(?: |x|X)\]\s*/, "")
+          .replace(/^-\s*/, "")
+          .trim()
+      : line
+          .replace(/^[-*]\s*/, "")
+          .replace(/^\d+\.\s*/, "")
+          .trim();
+    if (!item) continue;
+    items.push(item);
+    groups.push(group);
+  }
+  return { items, groups };
+}
+
+/** {@link parseSectionItems} without the groups. */
 export function parseSectionList(
   sectionBody: string,
   isIngredients: boolean,
 ): string[] {
-  return sectionBody
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .filter((line) => !isThematicBreak(line))
-    .map((line) => {
-      if (isIngredients) {
-        return line
-          .replace(/^-\s*\[(?: |x|X)\]\s*/, "")
-          .replace(/^-\s*/, "")
-          .trim();
-      }
-      return line
-        .replace(/^[-*]\s*/, "")
-        .replace(/^\d+\.\s*/, "")
-        .trim();
-    })
-    .filter((line) => line.length > 0);
+  return parseSectionItems(sectionBody, isIngredients).items;
 }
 
 /** Both recipe sections, or null when either heading is missing. */
@@ -92,18 +153,20 @@ export function parseRecipeSections(
     return null;
   }
 
-  const recipeIngredient = parseSectionList(
+  const ingredients = parseSectionItems(
     markdown.slice(ingredientRange.bodyStart, ingredientRange.bodyEnd),
     true,
   );
-  const recipeInstructions = parseSectionList(
+  const instructions = parseSectionItems(
     markdown.slice(instructionRange.bodyStart, instructionRange.bodyEnd),
     false,
   );
 
   return {
-    recipeIngredient,
-    recipeInstructions,
+    recipeIngredient: ingredients.items,
+    recipeInstructions: instructions.items,
+    ingredientGroups: ingredients.groups,
+    instructionGroups: instructions.groups,
     ingredientRange,
     instructionRange,
   };

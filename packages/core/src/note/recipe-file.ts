@@ -75,6 +75,17 @@ export interface RecipeFileSummary {
   sourceFile: string;
   ingredients: string[];
   instructions: string[];
+  /**
+   * The heading each ingredient sits under ("For the sauce"), or "". Same
+   * length and order as `ingredients`.
+   */
+  ingredientGroups: string[];
+  /**
+   * The heading each step sits under: a note's `#### Preparation`, a `.cook`
+   * file's `= Preparation =`. "" for none. Same length and order as
+   * `instructions`.
+   */
+  instructionGroups: string[];
   notes: string[];
   /** Per serving: a note's `calories`, `protein` and so on. Null for none. */
   nutrition: Nutrition | null;
@@ -126,6 +137,8 @@ function readMarkdown(
     sourceFile: (fm.source_file ?? "").trim(),
     ingredients: sections?.recipeIngredient ?? [],
     instructions: sections?.recipeInstructions ?? [],
+    ingredientGroups: sections?.ingredientGroups ?? [],
+    instructionGroups: sections?.instructionGroups ?? [],
     notes: notesRange
       ? parseSectionList(
           text.slice(notesRange.bodyStart, notesRange.bodyEnd),
@@ -166,6 +179,7 @@ function readCooklang(path: string, text: string): RecipeFileSummary {
       typeof recipe.totalTime === "string" ? recipe.totalTime : undefined,
     );
   const author = recipe.author as { name?: string } | undefined;
+  const ingredients = (recipe.recipeIngredient as string[] | undefined) ?? [];
 
   return {
     format: "cooklang",
@@ -190,9 +204,13 @@ function readCooklang(path: string, text: string): RecipeFileSummary {
     lastMade: metaText(meta["last made"]),
     dateAdded: metaText(meta["date added"]),
     sourceFile: metaText(meta["source file"]),
-    ingredients: (recipe.recipeIngredient as string[] | undefined) ?? [],
+    ingredients,
     instructions: parsed.sections.flatMap((section) =>
       section.steps.map((step) => step.text),
+    ),
+    ingredientGroups: ingredients.map(() => ""),
+    instructionGroups: parsed.sections.flatMap((section) =>
+      section.steps.map(() => section.name),
     ),
     notes: parsed.notes,
     nutrition: nutritionFromJsonLd(recipe.nutrition),
