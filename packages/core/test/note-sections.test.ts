@@ -9,6 +9,7 @@ import {
   ingredientsFromBody,
   isRecipeNotesSectionEmpty,
   parseRecipeSections,
+  parseSectionItems,
   parseSectionList,
   replaceRecipeSections,
 } from "../src";
@@ -51,6 +52,43 @@ describe("parseSectionList", () => {
   });
 });
 
+describe("parseSectionItems", () => {
+  it("puts each line under the sub-heading above it", () => {
+    const body = [
+      "- Wash.",
+      "#### Preparation",
+      "- Chop.",
+      "#### Cook ##",
+      "1. Fry.",
+      "2. Serve.",
+    ].join("\n");
+    expect(parseSectionItems(body, false)).toEqual({
+      items: ["Wash.", "Chop.", "Fry.", "Serve."],
+      groups: ["", "Preparation", "Cook", "Cook"],
+    });
+  });
+
+  it("keeps a # that's part of the heading's name", () => {
+    expect(parseSectionItems("#### C#\n- Play.", false).groups).toEqual(["C#"]);
+  });
+
+  it("reads a heading made to backtrack quickly", () => {
+    // An imported section name lands in a #### line. The regex this replaced
+    // took 11 seconds on this shape at 4,000 of each.
+    const run = 4_000;
+    const name = `${" ".repeat(run)}${"#".repeat(run)}${" ".repeat(run)}x`;
+    const body = `#### ${name}\n- Step.`;
+    const started = Date.now();
+    expect(parseSectionItems(body, false).groups).toEqual([name.trim()]);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("leaves sub-headings out of the plain list", () => {
+    const body = "#### For the sauce\n- [ ] 1 tomato";
+    expect(parseSectionList(body, true)).toEqual(["1 tomato"]);
+  });
+});
+
 describe("findMarkdownSection", () => {
   it("finds a heading at any level, case-insensitively", () => {
     const range = findMarkdownSection(NOTE, "ingredients");
@@ -60,11 +98,31 @@ describe("findMarkdownSection", () => {
     );
   });
 
-  it("stops the body at the next heading of any level", () => {
+  it("stops the body at the next heading at the same level", () => {
     const range = findMarkdownSection(NOTE, "Ingredients")!;
     expect(NOTE.slice(range.bodyStart, range.bodyEnd)).not.toContain(
       "Instructions",
     );
+  });
+
+  it("keeps a deeper heading in the body", () => {
+    const note = "### Instructions\n#### Prep\n- Chop.\n## Notes\n- Good.";
+    const range = findMarkdownSection(note, "Instructions")!;
+    expect(note.slice(range.bodyStart, range.bodyEnd)).toBe(
+      "\n#### Prep\n- Chop.",
+    );
+  });
+
+  it("still ends at a deeper heading named like a recipe section", () => {
+    const note = "## Ingredients\n- [ ] 1 egg\n### Instructions\n- Fry.";
+    const range = findMarkdownSection(note, "Ingredients")!;
+    expect(note.slice(range.bodyStart, range.bodyEnd)).toBe("\n- [ ] 1 egg");
+  });
+
+  it("finds the end of a section in a CRLF note", () => {
+    const note = "### Instructions\r\n- Fry.\r\n### Notes\r\n- Good.";
+    const range = findMarkdownSection(note, "Instructions")!;
+    expect(note.slice(range.bodyStart, range.bodyEnd)).not.toContain("Good");
   });
 
   it("returns null when the heading is missing", () => {

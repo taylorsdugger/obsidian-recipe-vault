@@ -46,9 +46,11 @@ export {
 export type {
   MarkdownSectionRange,
   ParsedRecipeSections,
+  SectionItems,
 } from "./note/sections";
 export {
   findMarkdownSection,
+  parseSectionItems,
   parseSectionList,
   parseRecipeSections,
   replaceRecipeSections,
