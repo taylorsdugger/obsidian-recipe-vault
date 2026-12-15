@@ -131,6 +131,32 @@ describe("parseRecipesFromHtml", () => {
     expect(recipes).toEqual([]);
   });
 
+  it("reads a block with raw line breaks inside its strings", () => {
+    // Trimmed from inspiredtaste.net, whose Recipe block carries the
+    // author's bio with real newlines and a tab in the middle of a string.
+    const ld = `{"@context": "https://schema.org/", "@type": "Recipe",
+      "name": "Easy Soft Flour Tortillas",
+      "author": {"@type": "Person", "name": "Joanne Gallagher",
+        "description": "Title: Co-founder\nExpertise:\tRecipe \\"testing\\""},
+      "recipeIngredient": ["2 cups flour", "1 teaspoon salt"],
+      "recipeInstructions": ["Mix.", "Cook."]}`;
+    const html = `<!doctype html><html><head><script type="application/ld+json">${ld}</script></head><body></body></html>`;
+
+    const recipes = parseRecipesFromHtml(html, url, OPTS);
+
+    expect(recipes).toHaveLength(1);
+    expect(recipes[0].recipeIngredient).toEqual([
+      "2 cups flour",
+      "1 teaspoon salt",
+    ]);
+  });
+
+  it("still skips a block that isn't JSON at all", () => {
+    const html = `<!doctype html><html><head><script type="application/ld+json">{"@type": "Recipe",</script></head><body></body></html>`;
+
+    expect(parseRecipesFromHtml(html, url, OPTS)).toEqual([]);
+  });
+
   it("falls back to WPRM markup for notes missing from the schema", () => {
     const html = htmlWithJsonLd(
       RECIPE,
