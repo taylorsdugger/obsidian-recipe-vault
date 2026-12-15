@@ -4,6 +4,7 @@ import {
   countChecked,
   holdsActions,
   ingredientLines,
+  parseHeading,
   recipeOutline,
   sectionRole,
   setTaskLine,
@@ -53,6 +54,35 @@ A weeknight curry.
 `;
 
 const lineOf = (text: string) => NOTE.split("\n").findIndex((l) => l.includes(text));
+
+describe("parseHeading", () => {
+  it("reads the level and text, without a closing run of #s", () => {
+    expect(parseHeading("#### Preparation ##")).toEqual({
+      level: 4,
+      text: "Preparation",
+    });
+    expect(parseHeading("## Notes\r")).toEqual({ level: 2, text: "Notes" });
+  });
+
+  it("keeps a # that's part of the name", () => {
+    expect(parseHeading("#### C#")?.text).toBe("C#");
+  });
+
+  it("says no to lines that aren't headings", () => {
+    for (const line of ["####", "#hashtag", "####### Seven", " # Indented"]) {
+      expect(parseHeading(line)).toBeNull();
+    }
+  });
+
+  it("reads a heading made to backtrack quickly", () => {
+    // The regex this replaced took 11 seconds on this shape at 4,000 of each.
+    const run = 4_000;
+    const name = `${" ".repeat(run)}${"#".repeat(run)}${" ".repeat(run)}x`;
+    const started = Date.now();
+    expect(parseHeading(`#### ${name}`)?.text).toBe(name.trim());
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+});
 
 describe("recipeOutline", () => {
   const outline = recipeOutline(NOTE);
