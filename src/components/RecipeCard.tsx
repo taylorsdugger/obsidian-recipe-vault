@@ -1,5 +1,6 @@
 import React, { memo } from "react";
 import type { TargetedKeyboardEvent } from "preact";
+import { t } from "../i18n";
 import { RecipeNote } from "../types/recipe";
 
 interface RecipeCardProps {
@@ -92,8 +93,8 @@ function RecipeCardComponent({
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerLeave}
-      title={`Open ${recipe.title}`}
-      aria-label={`Open ${recipe.title}`}
+      title={t("gallery.openRecipeAria", { title: recipe.title })}
+      aria-label={t("gallery.openRecipeAria", { title: recipe.title })}
       role="button"
       tabIndex={0}
     >

@@ -110,6 +110,25 @@ describe("recipeOutline", () => {
     const tricky = "---\ntitle: x\n---\n```\n# Ingredients\n```\n## Ingredients\n- [ ] salt\n";
     expect(recipeOutline(tricky).ingredients?.start).toBe(6);
   });
+
+  it("recognizes Portuguese section headings", () => {
+    const ptNote = [
+      "# Bolo de Cenoura",
+      "",
+      "### Ingredientes",
+      "- [ ] 3 cenouras",
+      "",
+      "### Modo de preparo",
+      "- Bata tudo no liquidificador.",
+      "",
+      "## Observações",
+      "- Sirva morno.",
+    ].join("\n");
+    const ptOutline = recipeOutline(ptNote);
+    expect(ptOutline.ingredients?.start).toBe(2);
+    expect(ptOutline.instructions?.start).toBe(5);
+    expect(ptOutline.notes?.start).toBe(8);
+  });
 });
 
 describe("sectionRole", () => {

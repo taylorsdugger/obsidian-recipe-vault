@@ -105,6 +105,18 @@ describe("cleanRecipeName in other languages", () => {
     expect(inLanguage("Vegane Lasagne (glutenfrei)", "de")).toBe("Lasagne");
   });
 
+  it("uses the Portuguese list for a Portuguese recipe", () => {
+    expect(inLanguage("A Melhor Receita de Bolo de Cenoura Fácil e Rápido", "pt")).toBe(
+      "Bolo de Cenoura",
+    );
+    expect(inLanguage("Pão de Queijo Caseiro Vegano (Sem Glúten)", "pt")).toBe(
+      "Pão de Queijo",
+    );
+    expect(inLanguage("Torta de Frango Cremosa e Prática", "pt")).toBe(
+      "Torta de Frango",
+    );
+  });
+
   it("only applies the recipe's own language", () => {
     // English words stay in a German title, and German ones in an English one.
     expect(inLanguage("Easy Apfelkuchen", "de")).toBe("Easy Apfelkuchen");

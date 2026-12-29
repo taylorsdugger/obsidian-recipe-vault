@@ -1,5 +1,6 @@
 import { App, Modal, Notice } from "obsidian";
 import { diffLines, hasRecipeDiff } from "@recipe-vault/core";
+import { t } from "./i18n";
 import type { ChatMessage } from "./utils/openrouter";
 
 export interface RecipeRefineModalData {
@@ -123,7 +124,7 @@ export class RefineRecipeModal extends Modal {
     const lines = diffLines(before, after).map(
       (line) => `${line.kind === "removed" ? "-" : "+"} ${line.text}`,
     );
-    return lines.length > 0 ? lines : ["No changes suggested."];
+    return lines.length > 0 ? lines : [t("aiModal.noChanges")];
   }
 
   private renderDiffSection(
@@ -183,7 +184,7 @@ export class RefineRecipeModal extends Modal {
     if (status === "applied") {
       containerEl.createDiv({
         cls: "recipe-ai-edit-applied",
-        text: "✓ Recipe updated.",
+        text: t("aiModal.recipeUpdated"),
       });
       return;
     }
@@ -203,12 +204,14 @@ export class RefineRecipeModal extends Modal {
       const actions = containerEl.createDiv({ cls: "recipe-ai-edit-actions" });
       const updateBtn = actions.createEl("button", {
         cls: "mod-cta",
-        text: "✎ Update the recipe",
+        text: t("aiModal.updateRecipe"),
       });
       updateBtn.disabled = this.isBusy;
       updateBtn.addEventListener("click", () => void this.confirmEdit(entry));
 
-      const dismissBtn = actions.createEl("button", { text: "Not now" });
+      const dismissBtn = actions.createEl("button", {
+        text: t("aiModal.notNow"),
+      });
       dismissBtn.disabled = this.isBusy;
       dismissBtn.addEventListener("click", () => {
         entry.offerEdit = false;
@@ -221,7 +224,7 @@ export class RefineRecipeModal extends Modal {
       const actions = containerEl.createDiv({ cls: "recipe-ai-edit-actions" });
       actions.createSpan({
         cls: "setting-item-description",
-        text: "Generating recipe edits…",
+        text: t("aiModal.generatingEdits"),
       });
       return;
     }
@@ -235,13 +238,13 @@ export class RefineRecipeModal extends Modal {
       });
       this.renderDiffSection(
         diffWrapper,
-        "Ingredient diff",
+        t("aiModal.ingredientDiff"),
         data.originalIngredients,
         data.suggestedIngredients,
       );
       this.renderDiffSection(
         diffWrapper,
-        "Instruction diff",
+        t("aiModal.instructionDiff"),
         data.originalInstructions,
         data.suggestedInstructions,
       );
@@ -250,12 +253,15 @@ export class RefineRecipeModal extends Modal {
     const actions = containerEl.createDiv({ cls: "recipe-ai-edit-actions" });
     const applyBtn = actions.createEl("button", {
       cls: "mod-cta",
-      text: status === "applying" ? "Applying…" : "Apply edits",
+      text:
+        status === "applying" ? t("aiModal.applying") : t("aiModal.applyEdits"),
     });
     applyBtn.disabled = this.isBusy;
     applyBtn.addEventListener("click", () => void this.applyEdit(entry));
 
-    const discardBtn = actions.createEl("button", { text: "Discard" });
+    const discardBtn = actions.createEl("button", {
+      text: t("aiModal.discard"),
+    });
     discardBtn.disabled = this.isBusy;
     discardBtn.addEventListener("click", () => {
       entry.edit = { status: "idle", data: null };
@@ -285,7 +291,7 @@ export class RefineRecipeModal extends Modal {
 
     const prompt = this.promptInputEl.value.trim();
     if (!prompt) {
-      new Notice("Enter a question for AI first.");
+      new Notice(t("aiModal.enterQuestion"));
       return;
     }
 
@@ -326,7 +332,7 @@ export class RefineRecipeModal extends Modal {
       } else {
         entry.edit = { status: "idle", data: null };
         entry.offerEdit = false;
-        new Notice("AI didn't find any recipe changes to make.");
+        new Notice(t("aiModal.noChangesFound"));
       }
     } catch (error) {
       entry.edit = { status: "idle", data: null };
@@ -358,9 +364,7 @@ export class RefineRecipeModal extends Modal {
   }
 
   private errorMessage(error: unknown): string {
-    return error instanceof Error
-      ? error.message
-      : "AI request failed. Please try again.";
+    return error instanceof Error ? error.message : t("aiModal.requestFailed");
   }
 
   // --- lifecycle ------------------------------------------------------------
@@ -369,9 +373,9 @@ export class RefineRecipeModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
 
-    contentEl.createEl("h3", { text: "Ask AI about this recipe" });
+    contentEl.createEl("h3", { text: t("aiModal.title") });
     contentEl.createEl("p", {
-      text: "Ask anything about this recipe. If a change would help, the AI will offer to update it.",
+      text: t("aiModal.desc"),
       cls: "setting-item-description",
     });
 
@@ -384,7 +388,7 @@ export class RefineRecipeModal extends Modal {
       cls: "recipe-ai-composer-input",
       attr: {
         rows: "1",
-        placeholder: "Ask about this recipe…",
+        placeholder: t("aiModal.placeholder"),
       },
     });
     this.promptInputEl.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -404,7 +408,7 @@ export class RefineRecipeModal extends Modal {
     this.sendButtonEl = composer.createEl("button", {
       cls: "recipe-ai-composer-send mod-cta",
       text: "➤",
-      attr: { type: "button", "aria-label": "Send" },
+      attr: { type: "button", "aria-label": t("aiModal.sendAria") },
     });
     this.sendButtonEl.addEventListener("click", () => void this.runChat());
 

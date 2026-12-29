@@ -1,4 +1,5 @@
 import { App, Modal, Setting } from "obsidian";
+import { t } from "./i18n";
 
 export interface ConfirmModalOptions {
   title: string;
@@ -23,7 +24,7 @@ export class ConfirmModal extends Modal {
 
     new Setting(contentEl)
       .addButton((btn) =>
-        btn.setButtonText("Cancel").onClick(() => {
+        btn.setButtonText(t("confirm.cancel")).onClick(() => {
           this.close();
         }),
       )

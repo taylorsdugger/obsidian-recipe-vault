@@ -14,6 +14,7 @@ import type {
   JsonRecord,
   RecipeVaultState,
 } from "@recipe-vault/core";
+import { t } from "../i18n";
 
 interface CooklangRecipeProps {
   recipe: ParsedCooklang;
@@ -35,6 +36,7 @@ interface CooklangRecipeProps {
   onAddToList: () => void;
   onEdit: () => void;
   onCook: () => void;
+  onExportPdf: () => void;
   /** Off hides both Cook buttons. */
   showCook: boolean;
   /** `rail` lays out in two columns once the pane is wide enough. */
@@ -248,15 +250,23 @@ function ScaleControl({
 }) {
   const base = servingsOf(servings);
   const scaled = factor !== 1;
-  const text = yieldLabel(servings, factor) || scaleLabel(factor);
+  const rawYield = yieldLabel(servings, factor);
+  const localizedYield = rawYield.startsWith("Serves ")
+    ? t("recipe.serves", { amount: rawYield.slice("Serves ".length) })
+    : rawYield;
+  const text = localizedYield || scaleLabel(factor);
   const down = stepScale(factor, -1, base);
   const up = stepScale(factor, 1, base);
   return (
-    <div className="recipe-scale" role="group" aria-label="Scale recipe">
+    <div
+      className="recipe-scale"
+      role="group"
+      aria-label={t("recipe.scaleAria")}
+    >
       <button
         type="button"
         className="recipe-scale-step clickable-icon"
-        aria-label="Scale down"
+        aria-label={t("recipe.scaleDownAria")}
         disabled={down === factor}
         onClick={() => onChange(down)}
       >
@@ -267,7 +277,7 @@ function ScaleControl({
         className={
           scaled ? "recipe-scale-label is-scaled" : "recipe-scale-label"
         }
-        aria-label={scaled ? `${text}. Reset to as written` : text}
+        aria-label={scaled ? t("recipe.scaleResetAria", { text }) : text}
         disabled={!scaled}
         onClick={() => onChange(1)}
       >
@@ -279,7 +289,7 @@ function ScaleControl({
       <button
         type="button"
         className="recipe-scale-step clickable-icon"
-        aria-label="Scale up"
+        aria-label={t("recipe.scaleUpAria")}
         disabled={up === factor}
         onClick={() => onChange(up)}
       >
@@ -311,6 +321,7 @@ export function CooklangRecipe({
   onAddToList,
   onEdit,
   onCook,
+  onExportPdf,
   showCook,
   layout,
   tab,
@@ -333,16 +344,23 @@ export function CooklangRecipe({
     .filter(Boolean);
 
   const facts: [string, string][] = [
-    ["Meal type", asText(summary.recipeCategory)],
-    ["Cuisine", asText(summary.recipeCuisine)],
-    ["Servings", asText(summary.recipeYield)],
-    ["Cook time", totalTime ? formatIsoDuration(totalTime).trim() : ""],
-    ["Author", author],
+    [t("recipe.mealType"), asText(summary.recipeCategory)],
+    [t("recipe.cuisine"), asText(summary.recipeCuisine)],
+    [t("recipe.servings"), asText(summary.recipeYield)],
     [
-      "Made",
+      t("recipe.cookTime"),
+      totalTime ? formatIsoDuration(totalTime).trim() : "",
+    ],
+    [t("recipe.author"), author],
+    [
+      t("recipe.made"),
       history.timesMade
-        ? `${history.timesMade} time${history.timesMade === 1 ? "" : "s"}` +
-          (history.lastMade ? `, last on ${history.lastMade}` : "")
+        ? (history.timesMade === 1
+            ? t("recipe.madeCountOne")
+            : t("recipe.madeCountMany", { count: history.timesMade })) +
+          (history.lastMade
+            ? t("recipe.lastOn", { date: history.lastMade })
+            : "")
         : "",
     ],
   ];
@@ -379,11 +397,11 @@ export function CooklangRecipe({
   const addText =
     checked.size > 0
       ? kitchen
-        ? `Add ${checked.size} to list`
-        : `Add ${checked.size} to shopping list`
+        ? t("recipe.addCountToList", { count: checked.size })
+        : t("recipe.addCountToShoppingList", { count: checked.size })
       : kitchen
-        ? "Add to list"
-        : "Add checked to shopping list";
+        ? t("recipe.addToList")
+        : t("recipe.addCheckedToShoppingList");
 
   /**
    * The whole row ticks, like a note's rows do. A link inside it still
@@ -417,12 +435,16 @@ export function CooklangRecipe({
           <div
             className="recipe-tabs-track"
             role="tablist"
-            aria-label="Recipe sections"
+            aria-label={t("recipe.sectionsAria")}
           >
             {(
               [
-                ["ingredients", "Ingredients", recipe.ingredients.length],
-                ["steps", "Steps", stepCount],
+                [
+                  "ingredients",
+                  t("recipe.ingredients"),
+                  recipe.ingredients.length,
+                ],
+                ["steps", t("recipe.steps"), stepCount],
               ] as const
             ).map(([key, label, count]) => (
               <button
@@ -446,7 +468,7 @@ export function CooklangRecipe({
               disabled={stepCount === 0}
             >
               <Icon name="flame" />
-              <span className="recipe-button-text">Cook</span>
+              <span className="recipe-button-text">{t("recipe.cook")}</span>
             </button>
           )}
         </div>
@@ -459,9 +481,12 @@ export function CooklangRecipe({
             {recipe.ingredients.length > 0 && (
               <>
                 <div className="recipe-rail-head">
-                  <h3>Ingredients</h3>
+                  <h3>{t("recipe.ingredients")}</h3>
                   <span className="recipe-rail-count">
-                    {checked.size} of {recipe.ingredients.length} picked
+                    {t("recipe.pickedOfTotal", {
+                      checked: checked.size,
+                      total: recipe.ingredients.length,
+                    })}
                   </span>
                 </div>
                 {scaleControl}
@@ -495,7 +520,9 @@ export function CooklangRecipe({
             <div data-recipe-section="meta">
               <div className="callout" data-callout="recipe-meta">
                 <div className="callout-title">
-                  <div className="callout-title-inner">At a Glance</div>
+                  <div className="callout-title-inner">
+                    {t("recipe.atAGlance")}
+                  </div>
                 </div>
                 <div className="callout-content">
                   <div className="recipe-meta-grid">
@@ -506,7 +533,7 @@ export function CooklangRecipe({
                     ))}
                     {url && (
                       <div className="recipe-meta-item">
-                        <strong>Source</strong>:{" "}
+                        <strong>{t("recipe.source")}</strong>:{" "}
                         <a
                           className="external-link"
                           href={url}
@@ -537,7 +564,9 @@ export function CooklangRecipe({
           <div className="recipe-note-actions">
             <button type="button" onClick={onMarkMade}>
               <Icon name="circle-check" />
-              <span className="recipe-button-text">Mark as made</span>
+              <span className="recipe-button-text">
+                {t("recipe.markAsMade")}
+              </span>
             </button>
             <button
               type="button"
@@ -551,20 +580,26 @@ export function CooklangRecipe({
             {showCook && (
               <button type="button" onClick={onCook} disabled={stepCount === 0}>
                 <Icon name="flame" />
-                <span className="recipe-button-text">Cook</span>
+                <span className="recipe-button-text">{t("recipe.cook")}</span>
               </button>
             )}
+            <button type="button" onClick={onExportPdf}>
+              <Icon name="file-down" />
+              <span className="recipe-button-text">
+                {t("recipe.exportPdf")}
+              </span>
+            </button>
             <button type="button" onClick={onEdit}>
               <Icon name="pencil" />
-              <span className="recipe-button-text">Edit</span>
+              <span className="recipe-button-text">{t("recipe.edit")}</span>
             </button>
           </div>
 
-          {isEmpty && <p>No steps yet. Edit the file to add some.</p>}
+          {isEmpty && <p>{t("recipe.noStepsYet")}</p>}
 
           {recipe.ingredients.length > 0 && (
             <div data-recipe-section="ingredients">
-              <h3>Ingredients</h3>
+              <h3>{t("recipe.ingredients")}</h3>
               {scaleControl}
               {ingredientList}
             </div>
@@ -572,7 +607,7 @@ export function CooklangRecipe({
 
           {recipe.cookware.length > 0 && (
             <div data-recipe-section="cookware">
-              <h3>Cookware</h3>
+              <h3>{t("recipe.cookware")}</h3>
               <ul>
                 {recipe.cookware.map((item) => (
                   <li key={item}>{item}</li>
@@ -583,7 +618,7 @@ export function CooklangRecipe({
 
           {recipe.sections.length > 0 && (
             <div data-recipe-section="instructions">
-              <h3>Instructions</h3>
+              <h3>{t("recipe.instructions")}</h3>
               {recipe.sections.map((section, s) => (
                 <div key={s}>
                   {section.name && <h4>{section.name}</h4>}
@@ -608,7 +643,7 @@ export function CooklangRecipe({
 
           {recipe.notes.length > 0 && (
             <div data-recipe-section="notes">
-              <h3>Notes</h3>
+              <h3>{t("recipe.notes")}</h3>
               <blockquote>
                 {recipe.notes.map((note, i) => (
                   <p key={i}>{note}</p>
@@ -624,10 +659,18 @@ export function CooklangRecipe({
           <button
             type="button"
             className="recipe-dock-icon"
-            aria-label="Mark as made"
+            aria-label={t("recipe.markAsMade")}
             onClick={onMarkMade}
           >
             <Icon name="circle-check" />
+          </button>
+          <button
+            type="button"
+            className="recipe-dock-icon"
+            aria-label={t("recipe.exportPdf")}
+            onClick={onExportPdf}
+          >
+            <Icon name="file-down" />
           </button>
           <button
             type="button"

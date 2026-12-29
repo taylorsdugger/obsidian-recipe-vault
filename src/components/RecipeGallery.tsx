@@ -35,13 +35,14 @@ import {
 import {
   applyOrder,
   DEFAULT_ORDER,
-  dirLabel,
   isOrderField,
   NATURAL_DIR,
   ORDER_FIELDS,
-  ORDER_LABELS,
+  type OrderDir,
+  type OrderField,
   type RecipeOrder,
 } from "../utils/order";
+import { t, type LocaleCode, type TranslationKey } from "../i18n";
 import { RecipeCard } from "./RecipeCard";
 
 type BaseSortMode =
@@ -70,6 +71,8 @@ function shouldShowSectionHeader(
 }
 
 interface RecipeGalleryProps {
+  /** Active interface locale — triggers re-render when changed in settings. */
+  locale?: LocaleCode;
   recipes: RecipeNote[];
   onOpen: (path: string) => void;
   onCompare?: (selected: RecipeNote[]) => void;
@@ -97,18 +100,89 @@ interface RecipeGalleryProps {
   recipesElsewhereFolder?: string;
 }
 
-const SORT_LABELS: Record<BaseSortMode, string> = {
-  name: "Name",
-  meal_type: "Meal Type",
-  cook_time: "Cook Time",
-  times_made: "Times Made",
-  created: "Recently Added",
+const SORT_LABEL_KEYS: Record<BaseSortMode, TranslationKey> = {
+  name: "gallery.sort.name",
+  meal_type: "gallery.sort.meal_type",
+  cook_time: "gallery.sort.cook_time",
+  times_made: "gallery.sort.times_made",
+  created: "gallery.sort.created",
 };
+
+const ORDER_LABEL_KEYS: Record<OrderField, TranslationKey> = {
+  default: "gallery.order.default",
+  created: "gallery.order.created",
+  name: "gallery.order.name",
+  cook_time: "gallery.order.cook_time",
+  times_made: "gallery.order.times_made",
+};
+
+const FACET_VALUE_KEYS: Record<string, TranslationKey> = {
+  Uncategorized: "facet.uncategorized",
+  Unknown: "facet.unknown",
+  "Under 15 min": "facet.cookTime.under15",
+  "15\u201330 min": "facet.cookTime.15to30",
+  "30\u201360 min": "facet.cookTime.30to60",
+  "1\u20132 hr": "facet.cookTime.1to2hr",
+  "2+ hr": "facet.cookTime.2plusHr",
+  "11+ times": "facet.timesMade.11plus",
+  "4\u201310 times": "facet.timesMade.4to10",
+  "1\u20133 times": "facet.timesMade.1to3",
+  "Never made": "facet.timesMade.never",
+};
+
+const EN_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+function translateFacetValue(value: string): string {
+  const key = FACET_VALUE_KEYS[value];
+  if (key) return t(key);
+  const monthMatch = /^([A-Za-z]+) (\d{4})$/.exec(value);
+  if (monthMatch) {
+    const idx = EN_MONTHS.indexOf(monthMatch[1]);
+    if (idx >= 0) {
+      return `${t(`month.${idx}` as TranslationKey)} ${monthMatch[2]}`;
+    }
+  }
+  return value;
+}
+
+function localizedDirLabel(field: OrderField, dir: OrderDir): string {
+  switch (field) {
+    case "created":
+      return dir === "desc" ? t("gallery.dir.newest") : t("gallery.dir.oldest");
+    case "name":
+      return dir === "asc" ? t("gallery.dir.az") : t("gallery.dir.za");
+    case "cook_time":
+      return dir === "asc"
+        ? t("gallery.dir.quickest")
+        : t("gallery.dir.longest");
+    case "times_made":
+      return dir === "desc"
+        ? t("gallery.dir.mostMade")
+        : t("gallery.dir.leastMade");
+    default:
+      return "";
+  }
+}
 
 /** Whether a saved value is a sort mode the gallery understands. */
 export function isSortMode(value: unknown): value is SortMode {
   if (typeof value !== "string") return false;
-  return Object.keys(SORT_LABELS).includes(value) || /^tag:[^/]+$/.test(value);
+  return (
+    Object.keys(SORT_LABEL_KEYS).includes(value) || /^tag:[^/]+$/.test(value)
+  );
 }
 
 /** What a facet chip panel's open-state key looks like. */
@@ -224,6 +298,7 @@ function buildSections(
 }
 
 export function RecipeGallery({
+  locale,
   recipes,
   onOpen,
   onCompare,
@@ -361,9 +436,9 @@ export function RecipeGallery({
 
   const sortOptions = useMemo(
     () => [
-      ...(Object.keys(SORT_LABELS) as BaseSortMode[]).map((mode) => ({
+      ...(Object.keys(SORT_LABEL_KEYS) as BaseSortMode[]).map((mode) => ({
         mode: mode,
-        label: SORT_LABELS[mode],
+        label: t(SORT_LABEL_KEYS[mode]),
         namespace: null as string | null,
       })),
       ...tagNamespaces.map((ns) => ({
@@ -372,7 +447,7 @@ export function RecipeGallery({
         namespace: ns,
       })),
     ],
-    [tagNamespaces],
+    [tagNamespaces, locale],
   );
 
   const toggleTag = useCallback((tag: string) => {
@@ -477,7 +552,9 @@ export function RecipeGallery({
           <input
             className="recipe-gallery-search"
             type="search"
-            placeholder={`Search ${recipes.length} recipes…`}
+            placeholder={t("gallery.searchPlaceholder", {
+              count: recipes.length,
+            })}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.currentTarget.value)}
           />
@@ -485,14 +562,18 @@ export function RecipeGallery({
         <div
           className="recipe-gallery-sort-tabs"
           role="toolbar"
-          aria-label="Sort recipes"
+          aria-label={t("gallery.sortAria")}
         >
-          <div className="rg-order" role="group" aria-label="Order">
+          <div
+            className="rg-order"
+            role="group"
+            aria-label={t("gallery.orderAria")}
+          >
             <span className="rg-order-pick">
               <select
                 className={`rg-sort-tab rg-order-select${order.field !== "default" ? " filtered" : ""}`}
-                aria-label="Order recipes by"
-                title="Order recipes within each section"
+                aria-label={t("gallery.orderByAria")}
+                title={t("gallery.orderByTitle")}
                 value={order.field}
                 onChange={(e) => {
                   const field = e.currentTarget.value;
@@ -504,8 +585,10 @@ export function RecipeGallery({
                 {ORDER_FIELDS.map((field) => (
                   <option key={field} value={field}>
                     {field === "default"
-                      ? "Order"
-                      : `Order: ${ORDER_LABELS[field]}`}
+                      ? t("gallery.orderDefault")
+                      : t("gallery.orderPrefix", {
+                          label: t(ORDER_LABEL_KEYS[field]),
+                        })}
                   </option>
                 ))}
               </select>
@@ -520,7 +603,7 @@ export function RecipeGallery({
               <button
                 type="button"
                 className="rg-sort-tab rg-order-dir"
-                title="Reverse the order"
+                title={t("gallery.reverseOrderTitle")}
                 onClick={() =>
                   setOrder((o) => ({
                     ...o,
@@ -529,7 +612,7 @@ export function RecipeGallery({
                 }
               >
                 {order.dir === "asc" ? "↑" : "↓"}{" "}
-                {dirLabel(order.field, order.dir)}
+                {localizedDirLabel(order.field, order.dir)}
               </button>
             )}
           </div>
@@ -620,7 +703,7 @@ export function RecipeGallery({
               setTagQuery("");
             }}
           >
-            Tags
+            {t("gallery.tags")}
             {selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}
             <span className="rg-sort-tab-caret" aria-hidden="true">
               {openPanel === "*" ? "▴" : "▾"}
@@ -641,7 +724,7 @@ export function RecipeGallery({
                     aria-pressed={active}
                     onClick={() => toggleFacet(openFacet, value)}
                   >
-                    {value}
+                    {translateFacetValue(value)}
                     <span className="rg-tag-chip-count">{count}</span>
                   </button>
                 );
@@ -656,7 +739,11 @@ export function RecipeGallery({
                 className="rg-tag-search"
                 type="search"
                 placeholder={
-                  openPanel === "*" ? "Find a tag…" : `Find a ${openPanel}…`
+                  openPanel === "*"
+                    ? t("gallery.findTagPlaceholder")
+                    : t("gallery.findNamespacePlaceholder", {
+                        namespace: openPanel,
+                      })
                 }
                 value={tagQuery}
                 onChange={(e) => setTagQuery(e.currentTarget.value)}
@@ -664,7 +751,7 @@ export function RecipeGallery({
               <div
                 className="rg-tag-mode"
                 role="radiogroup"
-                aria-label="Tag match mode"
+                aria-label={t("gallery.tagMatchModeAria")}
               >
                 {(["all", "any"] as TagMatchMode[]).map((mode) => (
                   <button
@@ -675,19 +762,21 @@ export function RecipeGallery({
                     className={`rg-tag-mode-btn${tagMatchMode === mode ? " active" : ""}`}
                     title={
                       mode === "all"
-                        ? "Show recipes with every selected tag"
-                        : "Show recipes with at least one selected tag"
+                        ? t("gallery.matchAllTitle")
+                        : t("gallery.matchAnyTitle")
                     }
                     onClick={() => setTagMatchMode(mode)}
                   >
-                    {mode === "all" ? "Match all" : "Match any"}
+                    {mode === "all"
+                      ? t("gallery.matchAll")
+                      : t("gallery.matchAny")}
                   </button>
                 ))}
               </div>
             </div>
             <div className="rg-tag-groups">
               {visibleTagGroups.length === 0 ? (
-                <div className="rg-tag-empty">No tags found.</div>
+                <div className="rg-tag-empty">{t("gallery.noTagsFound")}</div>
               ) : (
                 visibleTagGroups.map((group) => (
                   <div key={group.namespace} className="rg-tag-group">
@@ -695,7 +784,7 @@ export function RecipeGallery({
                       <div className="rg-tag-group-label">
                         {group.namespace
                           ? capitalize(group.namespace)
-                          : "Other"}
+                          : t("gallery.otherTags")}
                       </div>
                     )}
                     <div className="rg-tag-chips">
@@ -730,10 +819,13 @@ export function RecipeGallery({
                   key={`${key}:${value}`}
                   type="button"
                   className="rg-tag-chip active"
-                  title={`Remove ${SORT_LABELS[key]}: ${value}`}
+                  title={t("gallery.removeFacetTitle", {
+                    facet: t(SORT_LABEL_KEYS[key]),
+                    value: translateFacetValue(value),
+                  })}
                   onClick={() => toggleFacet(key, value)}
                 >
-                  {value}
+                  {translateFacetValue(value)}
                   <span className="rg-tag-chip-remove" aria-hidden="true">
                     ×
                   </span>
@@ -745,7 +837,7 @@ export function RecipeGallery({
                 key={tag}
                 type="button"
                 className="rg-tag-chip active"
-                title={`Remove #${tag}`}
+                title={t("gallery.removeTagTitle", { tag })}
                 onClick={() => toggleTag(tag)}
               >
                 #{tag}
@@ -756,7 +848,9 @@ export function RecipeGallery({
             ))}
             {selectedTags.length > 1 && (
               <span className="rg-active-tags-mode">
-                {tagMatchMode === "all" ? "all tags" : "any tag"}
+                {tagMatchMode === "all"
+                  ? t("gallery.allTags")
+                  : t("gallery.anyTag")}
               </span>
             )}
             <button
@@ -767,7 +861,7 @@ export function RecipeGallery({
                 setFacetSelections({});
               }}
             >
-              Clear
+              {t("gallery.clear")}
             </button>
           </div>
         )}
@@ -777,7 +871,7 @@ export function RecipeGallery({
       {selectedPaths.size >= 1 && (
         <div className="rg-compare-bar">
           <span className="rg-compare-count">
-            {selectedPaths.size} selected
+            {t("gallery.selectedCount", { count: selectedPaths.size })}
           </span>
           {selectedPaths.size >= 2 && (
             <button
@@ -785,7 +879,7 @@ export function RecipeGallery({
               className="rg-compare-btn mod-cta"
               onClick={handleCompare}
             >
-              Compare Recipes
+              {t("gallery.compareRecipes")}
             </button>
           )}
           {onOpenInSplit && (
@@ -797,7 +891,7 @@ export function RecipeGallery({
                 setSelectedPaths(new Set());
               }}
             >
-              Open in split
+              {t("gallery.openInSplit")}
             </button>
           )}
           <button
@@ -805,7 +899,7 @@ export function RecipeGallery({
             className="rg-compare-clear"
             onClick={() => setSelectedPaths(new Set())}
           >
-            Clear
+            {t("gallery.clear")}
           </button>
         </div>
       )}
@@ -818,28 +912,27 @@ export function RecipeGallery({
               <span style={{ fontSize: 32 }}>🍽️</span>
               {searchQuery || anyFilter ? (
                 <span>
-                  No recipes match your{" "}
                   {searchQuery && anyFilter
-                    ? "search and filters"
+                    ? t("gallery.noMatchSearchAndFilters")
                     : searchQuery
-                      ? "search"
-                      : "filters"}
-                  .
+                      ? t("gallery.noMatchSearch")
+                      : t("gallery.noMatchFilters")}
                 </span>
               ) : recipesElsewhereFolder ? (
                 <>
                   <span>
-                    No recipes in{" "}
-                    <code>{galleryFolder || "the gallery folder"}</code>.
+                    {t("gallery.noRecipesInFolder", {
+                      folder: galleryFolder || t("gallery.theGalleryFolder"),
+                    })}
                   </span>
                   <span>
-                    Your recipes are in <code>{recipesElsewhereFolder}</code>.
-                    Set the “Recipe gallery folder” setting to that folder to
-                    see them here.
+                    {t("gallery.recipesElsewhere", {
+                      folder: recipesElsewhereFolder,
+                    })}
                   </span>
                 </>
               ) : (
-                <span>No recipes found.</span>
+                <span>{t("gallery.noRecipesFound")}</span>
               )}
             </div>
           ) : (
@@ -848,7 +941,7 @@ export function RecipeGallery({
                 <React.Fragment key={section.label}>
                   {showSectionHeader ? (
                     <div className="rg-section-header">
-                      {section.label}
+                      {translateFacetValue(section.label)}
                       <span
                         style={{
                           fontWeight: 400,

@@ -1,4 +1,5 @@
 import { requestUrl } from "obsidian";
+import { t } from "../i18n";
 import {
   buildChatMessages,
   buildEditMessages,
@@ -63,9 +64,7 @@ async function complete(
     }),
     new Promise<never>((_resolve, reject) => {
       window.setTimeout(() => {
-        reject(
-          new Error("AI request timed out. Try again with a simpler prompt."),
-        );
+        reject(new Error(t("aiModal.timeout")));
       }, timeoutMs);
     }),
   ]);
@@ -203,16 +202,14 @@ function parseRecipeFromImagePayload(content: string): RecipeFromImageResult {
   try {
     parsed = JSON.parse(jsonText) as ParsedRecipeFromImagePayload;
   } catch {
-    throw new Error("AI response was not valid JSON.");
+    throw new Error(t("aiModal.invalidJson"));
   }
 
   const recipeIngredient = cleanStringList(parsed.recipeIngredient);
   const recipeInstructions = cleanStringList(parsed.recipeInstructions);
 
   if (recipeIngredient.length === 0 || recipeInstructions.length === 0) {
-    throw new Error(
-      "Couldn't read a recipe from that photo. Try a clearer, well-lit image.",
-    );
+    throw new Error(t("aiModal.unreadablePhoto"));
   }
 
   return {
@@ -230,7 +227,7 @@ export async function requestRecipeFromImage(
   req: RecipeFromImageRequest,
 ): Promise<RecipeFromImageResult> {
   if (req.images.length === 0) {
-    throw new Error("Add at least one photo before extracting the recipe.");
+    throw new Error(t("aiModal.noPhotoAdded"));
   }
 
   const response = await Promise.race([
@@ -258,9 +255,7 @@ export async function requestRecipeFromImage(
     }),
     new Promise<never>((_resolve, reject) => {
       window.setTimeout(() => {
-        reject(
-          new Error("AI request timed out. Try again or use fewer photos."),
-        );
+        reject(new Error(t("aiModal.photoTimeout")));
       }, req.timeoutMs);
     }),
   ]);
@@ -274,13 +269,11 @@ export async function requestRecipeFromImage(
   const choice = payload?.choices?.[0];
   const content = choice?.message?.content;
   if (!content?.trim()) {
-    throw new Error("OpenRouter returned an empty response.");
+    throw new Error(t("aiModal.emptyResponse"));
   }
 
   if (choice?.finish_reason === "length") {
-    throw new Error(
-      "The recipe was too long for the model to finish. Try a model with a larger output limit, or split the recipe across fewer photos.",
-    );
+    throw new Error(t("aiModal.tooLong"));
   }
 
   return parseRecipeFromImagePayload(content);

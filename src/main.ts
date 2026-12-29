@@ -28,11 +28,21 @@ import { RecipeGalleryView, resetGalleryUiState } from "./view-recipe-gallery";
 import { CooklangView } from "./view-cooklang";
 import {
   type CooklangIndexInfo,
+  cooklangPhotoFile,
   getRecipeFiles,
+  resolveImageFile,
   thumbPathForImage,
 } from "./utils/recipeLoader";
 import { PhotoRecipeModal } from "./modal-photo-recipe";
 import { CookModeModal } from "./modal-cook";
+import { ExportPdfModal, type ExportPdfChoices } from "./modal-export-pdf";
+import {
+  buildRecipePdf,
+  parseJpegInfo,
+  type PdfImage,
+  type RecipePdfData,
+} from "./utils/recipePdf";
+import { getLocale, setLocale, t } from "./i18n";
 import {
   RecipeNoteLayout,
   buildRecipeActions,
@@ -263,13 +273,16 @@ export default class RecipeVault extends Plugin {
 
     const added = newItems.length - mergedCount;
     const msg = [
-      mergedCount ? `${mergedCount} merged` : "",
-      added ? `${added} new` : "",
+      mergedCount ? t("notice.mergedCount", { count: mergedCount }) : "",
+      added ? t("notice.addedCount", { count: added }) : "",
     ]
       .filter(Boolean)
       .join(", ");
     new Notice(
-      `Shopping list updated (${msg || newItems.length + " items"}) → ${this.settings.shoppingListFile}`,
+      t("notice.shoppingListUpdated", {
+        detail: msg || t("notice.itemsCount", { count: newItems.length }),
+        file: this.settings.shoppingListFile,
+      }),
     );
   }
 
@@ -294,7 +307,7 @@ export default class RecipeVault extends Plugin {
         fm.last_made = today;
       });
     }
-    new Notice("Marked as made!");
+    new Notice(t("notice.markedAsMade"));
   }
 
   /**
@@ -393,10 +406,7 @@ export default class RecipeVault extends Plugin {
     // Once per path, so a folder import doesn't stack one per recipe.
     if (this.missingTemplateWarned !== path) {
       this.missingTemplateWarned = path;
-      new Notice(
-        `Recipe Vault: couldn't find the template file "${path}". Using the template in settings instead.`,
-        8000,
-      );
+      new Notice(t("notice.missingTemplate", { path }), 8000);
     }
     return this.settings.recipeTemplate;
   }
@@ -423,13 +433,13 @@ export default class RecipeVault extends Plugin {
       );
     } catch (err) {
       console.error("Recipe Vault: failed to create template file", err);
-      new Notice("Recipe Vault: couldn't create the template file.");
+      new Notice(t("notice.templateCreateFailed"));
       return null;
     }
 
     this.settings.recipeTemplateFile = path;
     await this.saveSettings();
-    new Notice(`Created ${path}. New recipes use it now.`);
+    new Notice(t("notice.templateCreated", { path }));
     return path;
   }
 
@@ -682,9 +692,17 @@ export default class RecipeVault extends Plugin {
     addToList: (file) => void this.addCheckedIngredientsFromNote(file),
     askAi: (file) => void this.askAiToRefineRecipe(file, ""),
     cook: (file) => void this.openCookMode(file),
+    exportPdf: (file) => void this.openExportPdfModal(file),
     aiEnabled: () => this.settings.aiFeatures,
     cookEnabled: () => this.settings.showCookButton,
   };
+
+  /** Apply the selected interface language across open views and recipe notes. */
+  applyUiLanguageSetting(): void {
+    setLocale(this.settings.uiLanguage);
+    this.refreshRecipeActions();
+    this.refreshRecipeGalleryView();
+  }
 
   /**
    * Rebuild the buttons on open recipes after a setting that changes them,
@@ -853,7 +871,7 @@ export default class RecipeVault extends Plugin {
       return checked.length > 0 ? taken.text : content;
     });
     if (checked.length === 0) {
-      new Notice("No checked ingredients found.");
+      new Notice(t("notice.noCheckedIngredients"));
       return;
     }
     // The amounts the note is showing, so a double batch buys double.
@@ -880,7 +898,7 @@ export default class RecipeVault extends Plugin {
     const text = await this.app.vault.read(file);
     const outline = recipeOutline(text);
     if (!outline.instructions) {
-      new Notice("This recipe has no steps to cook from.");
+      new Notice(t("notice.noStepsToCook"));
       return;
     }
     const factor = this.recipeScale(file);
@@ -896,7 +914,7 @@ export default class RecipeVault extends Plugin {
     );
     const steps = found.map((step, i) => ({ ...step, uses: uses[i] }));
     if (steps.length === 0) {
-      new Notice("No steps found in this recipe.");
+      new Notice(t("notice.noStepsFound"));
       return;
     }
     new CookModeModal(this.app, {
@@ -1099,7 +1117,7 @@ export default class RecipeVault extends Plugin {
   ): Promise<void> {
     const apiKey = this.settings.openRouterApiKey?.trim();
     if (!apiKey) {
-      new Notice("Set your OpenRouter API key in Recipe Vault settings first.");
+      new Notice(t("aiModal.missingApiKey"));
       return;
     }
 
@@ -1112,15 +1130,13 @@ export default class RecipeVault extends Plugin {
       const content = await this.app.vault.read(file);
       const parsed = parseRecipeSections(content);
       if (!parsed) {
-        throw new Error(
-          "Could not find Ingredients and Instructions sections in this note.",
-        );
+        throw new Error(t("aiModal.missingSections"));
       }
       if (
         parsed.recipeIngredient.length === 0 ||
         parsed.recipeInstructions.length === 0
       ) {
-        throw new Error("Recipe is missing ingredient or instruction content.");
+        throw new Error(t("aiModal.missingContent"));
       }
       return parsed;
     };
@@ -1143,7 +1159,7 @@ export default class RecipeVault extends Plugin {
       // onSuggestEdit — generate a reviewable diff from the conversation.
       async (messages) => {
         const parsed = await readRecipe();
-        const loadingNotice = new Notice("Generating recipe edits...", 0);
+        const loadingNotice = new Notice(t("aiModal.generatingEdits"), 0);
         try {
           const suggestion = await requestRecipeEditSuggestion({
             apiKey,
@@ -1168,11 +1184,11 @@ export default class RecipeVault extends Plugin {
       // onApply — write the accepted edit back to the note.
       async (result: RecipeRefineApplyResult) => {
         if (result.recipeIngredient.length === 0) {
-          new Notice("Ingredients cannot be empty.");
+          new Notice(t("aiModal.emptyIngredients"));
           return;
         }
         if (result.recipeInstructions.length === 0) {
-          new Notice("Instructions cannot be empty.");
+          new Notice(t("aiModal.emptyInstructions"));
           return;
         }
 
@@ -1184,7 +1200,7 @@ export default class RecipeVault extends Plugin {
         );
 
         await this.app.vault.process(file, () => updated);
-        new Notice("Applied AI recipe edits.");
+        new Notice(t("aiModal.appliedEdits"));
       },
       prompt,
     ).open();
@@ -1266,19 +1282,19 @@ export default class RecipeVault extends Plugin {
     }
 
     // Ribbon icon to open/reveal the gallery
-    this.addRibbonIcon("utensils", "Open recipe gallery", () => {
+    this.addRibbonIcon("utensils", t("cmd.openGallery"), () => {
       void this.activateRecipeGalleryView();
     });
 
     // Command: open/reveal gallery
     this.addCommand({
       id: c.CMD_OPEN_RECIPE_GALLERY,
-      name: "Open recipe gallery",
+      name: t("cmd.openGallery"),
       callback: () => this.activateRecipeGalleryView(),
     });
 
     // This creates an icon in the left ribbon.
-    this.addRibbonIcon("chef-hat", "Import recipe", (evt: MouseEvent) => {
+    this.addRibbonIcon("chef-hat", t("cmd.importRecipe"), (evt: MouseEvent) => {
       const view = this.app.workspace.getActiveViewOfType(MarkdownView);
       const selection = view?.editor.getSelection()?.trim();
       // try and make sure its a url
@@ -1294,7 +1310,7 @@ export default class RecipeVault extends Plugin {
     // This adds a simple command that can be triggered anywhere
     this.addCommand({
       id: c.CMD_OPEN_MODAL,
-      name: "Import recipe",
+      name: t("cmd.importRecipe"),
       callback: () => {
         new LoadRecipeModal(this.app, (recipeUrl) => {
           void this.addRecipeToMarkdown(recipeUrl);
@@ -1307,15 +1323,13 @@ export default class RecipeVault extends Plugin {
     // extraction in one call, then the user verifies before saving.
     this.addCommand({
       id: c.CMD_RECIPE_FROM_PHOTO,
-      name: "Add recipe from photo",
+      name: t("cmd.addFromPhoto"),
       checkCallback: (checking) => {
         if (!this.settings.aiFeatures) return false;
         if (checking) return true;
         const apiKey = this.settings.openRouterApiKey?.trim();
         if (!apiKey) {
-          new Notice(
-            "Set your OpenRouter API key in Recipe Vault settings first.",
-          );
+          new Notice(t("aiModal.missingApiKey"));
           return;
         }
         const model = this.resolveAiModelId();
@@ -1357,13 +1371,13 @@ export default class RecipeVault extends Plugin {
     // Command to increment times_made on the active recipe file
     this.addCommand({
       id: c.CMD_MARK_MADE,
-      name: "Mark recipe as made",
+      name: t("cmd.markMade"),
       callback: async () => {
         const file =
           this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
           this.app.workspace.getActiveViewOfType(CooklangView)?.file;
         if (!file) {
-          new Notice("No active recipe file open.");
+          new Notice(t("notice.noActiveRecipe"));
           return;
         }
         await this.markRecipeMade(file);
@@ -1372,7 +1386,7 @@ export default class RecipeVault extends Plugin {
 
     this.addCommand({
       id: c.CMD_COOK_MODE,
-      name: "Start cook mode",
+      name: t("cmd.startCookMode"),
       checkCallback: (checking) => {
         const file =
           this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
@@ -1386,7 +1400,7 @@ export default class RecipeVault extends Plugin {
     // Command to add checked ingredients to a shopping list file
     this.addCommand({
       id: c.CMD_ADD_TO_SHOPPING_LIST,
-      name: "Add checked ingredients to shopping list",
+      name: t("cmd.addToShoppingList"),
       callback: async () => {
         // A .cook file's ticks live in its view, since the file has nowhere
         // to keep them.
@@ -1394,7 +1408,7 @@ export default class RecipeVault extends Plugin {
         if (cookView?.file) {
           const lines = cookView.checkedIngredients();
           if (lines.length === 0) {
-            new Notice("No checked ingredients found.");
+            new Notice(t("notice.noCheckedIngredients"));
             return;
           }
           await this.addToShoppingList(lines, cookView.file.basename);
@@ -1404,7 +1418,7 @@ export default class RecipeVault extends Plugin {
 
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view?.file) {
-          new Notice("No active recipe file open.");
+          new Notice(t("notice.noActiveRecipe"));
           return;
         }
         await this.addCheckedIngredientsFromNote(view.file);
@@ -1414,11 +1428,11 @@ export default class RecipeVault extends Plugin {
     // Command to batch import recipes from a list of URLs in the active file
     this.addCommand({
       id: c.CMD_BATCH_IMPORT,
-      name: "Batch import recipes from URL list",
+      name: t("cmd.batchImport"),
       callback: async () => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view) {
-          new Notice("Open a note containing a list of recipe URLs first.");
+          new Notice(t("notice.openUrlListNote"));
           return;
         }
 
@@ -1433,14 +1447,14 @@ export default class RecipeVault extends Plugin {
           .filter((l) => /^https?:\/\//i.test(l));
 
         if (urls.length === 0) {
-          new Notice(
-            "No URLs found. Put one URL per line in the note (or select them).",
-          );
+          new Notice(t("notice.noUrlsFound"));
           return;
         }
 
         new Notice(
-          `Starting batch import of ${urls.length} recipe${urls.length > 1 ? "s" : ""}…`,
+          urls.length === 1
+            ? t("notice.batchStartOne")
+            : t("notice.batchStartMany", { count: urls.length }),
         );
 
         // Force each recipe into its own file for batch imports
@@ -1451,7 +1465,13 @@ export default class RecipeVault extends Plugin {
         let failed = 0;
         for (let i = 0; i < urls.length; i++) {
           const url = urls[i];
-          new Notice(`Importing ${i + 1} of ${urls.length}: ${url}`);
+          new Notice(
+            t("notice.batchProgress", {
+              current: i + 1,
+              total: urls.length,
+              url,
+            }),
+          );
           try {
             await this.addRecipeToMarkdown(url);
             success++;
@@ -1467,35 +1487,37 @@ export default class RecipeVault extends Plugin {
         this.settings.saveInActiveFile = originalSaveInActiveFile;
 
         const summary = [
-          success ? `${success} imported` : "",
-          failed ? `${failed} failed` : "",
+          success ? t("notice.batchImported", { count: success }) : "",
+          failed ? t("notice.batchFailed", { count: failed }) : "",
         ]
           .filter(Boolean)
           .join(", ");
-        new Notice(`Batch import complete: ${summary}.`);
+        new Notice(t("notice.batchComplete", { summary }));
       },
     });
 
     // Command to clear checked items from the shopping list
     this.addCommand({
       id: c.CMD_CLEAR_SHOPPING_LIST,
-      name: "Clear checked items from shopping list",
+      name: t("cmd.clearShoppingList"),
       callback: async () => {
         const listPath = normalizePath(this.settings.shoppingListFile);
         const listFile = this.app.vault.getAbstractFileByPath(listPath);
         if (!listFile || !(listFile instanceof TFile)) {
-          new Notice("Shopping list file not found.");
+          new Notice(t("notice.shoppingListNotFound"));
           return;
         }
         const content = await this.app.vault.read(listFile);
         const { content: cleared, removed } = removeCheckedItems(content);
         if (removed === 0) {
-          new Notice("No checked items to clear.");
+          new Notice(t("notice.noCheckedItems"));
           return;
         }
         await this.app.vault.process(listFile, () => cleared);
         new Notice(
-          `Cleared ${removed} checked item${removed > 1 ? "s" : ""} from shopping list.`,
+          removed === 1
+            ? t("notice.clearedItemsOne")
+            : t("notice.clearedItemsMany", { count: removed }),
         );
       },
     });
@@ -1506,7 +1528,7 @@ export default class RecipeVault extends Plugin {
     // id still says jsonld so hotkeys bound before Cooklang keep working.
     this.addCommand({
       id: c.CMD_IMPORT_JSONLD,
-      name: "Import recipe from JSON-LD or Cooklang file",
+      name: t("cmd.importFile"),
       callback: () => {
         new PickRecipeFileModal(this.app, (file) => {
           void this.importRecipeFromFile(file);
@@ -1518,7 +1540,7 @@ export default class RecipeVault extends Plugin {
     // right-click menu (registered below) is the other way in.
     this.addCommand({
       id: c.CMD_IMPORT_FOLDER,
-      name: "Import recipes from folder",
+      name: t("cmd.importFolder"),
       callback: () => {
         new settings.FolderSuggestModal(this.app, (path) => {
           const folder = this.app.vault.getAbstractFileByPath(path);
@@ -1532,13 +1554,13 @@ export default class RecipeVault extends Plugin {
     // Export the current recipe note as a portable JSON-LD file.
     this.addCommand({
       id: c.CMD_EXPORT_JSONLD,
-      name: "Export recipe as JSON-LD file",
+      name: t("cmd.exportJsonLd"),
       callback: async () => {
         const file =
           this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
           this.app.workspace.getActiveViewOfType(CooklangView)?.file;
         if (!file) {
-          new Notice("No active recipe file open.");
+          new Notice(t("notice.noActiveRecipe"));
           return;
         }
         await this.exportRecipe(file, "jsonld");
@@ -1548,14 +1570,30 @@ export default class RecipeVault extends Plugin {
     // Export the current recipe note as a Cooklang (.cook) file.
     this.addCommand({
       id: c.CMD_EXPORT_COOKLANG,
-      name: "Export recipe as Cooklang file",
+      name: t("cmd.exportCooklang"),
       callback: async () => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view?.file) {
-          new Notice("No active recipe file open.");
+          new Notice(t("notice.noActiveRecipe"));
           return;
         }
         await this.exportRecipe(view.file, "cooklang");
+      },
+    });
+
+    // Export / share the current recipe as a PDF document.
+    this.addCommand({
+      id: c.CMD_EXPORT_PDF,
+      name: t("cmd.exportPdf"),
+      callback: async () => {
+        const file =
+          this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+          this.app.workspace.getActiveViewOfType(CooklangView)?.file;
+        if (!file) {
+          new Notice(t("notice.noActiveRecipe"));
+          return;
+        }
+        await this.openExportPdfModal(file);
       },
     });
 
@@ -1568,7 +1606,7 @@ export default class RecipeVault extends Plugin {
           const folder = abstractFile;
           menu.addItem((item) =>
             item
-              .setTitle("Import recipes from folder")
+              .setTitle(t("menu.importFolder"))
               .setIcon("chef-hat")
               .onClick(() => void this.importRecipesFromFolder(folder)),
           );
@@ -1580,16 +1618,22 @@ export default class RecipeVault extends Plugin {
         if (isImportableRecipeFile(target)) {
           menu.addItem((item) =>
             item
-              .setTitle("Import as recipe")
+              .setTitle(t("menu.importAsRecipe"))
               .setIcon("chef-hat")
               .onClick(() => void this.importRecipeFromFile(target)),
           );
           if (isCooklangFile(target)) {
             menu.addItem((item) =>
               item
-                .setTitle("Export recipe as JSON-LD")
+                .setTitle(t("menu.exportJsonLd"))
                 .setIcon("braces")
                 .onClick(() => void this.exportRecipe(target, "jsonld")),
+            );
+            menu.addItem((item) =>
+              item
+                .setTitle(t("menu.exportPdf"))
+                .setIcon("file-down")
+                .onClick(() => void this.openExportPdfModal(target)),
             );
           }
           return;
@@ -1598,15 +1642,21 @@ export default class RecipeVault extends Plugin {
         if (target.extension === "md") {
           menu.addItem((item) =>
             item
-              .setTitle("Export recipe as JSON-LD")
+              .setTitle(t("menu.exportJsonLd"))
               .setIcon("braces")
               .onClick(() => void this.exportRecipe(target, "jsonld")),
           );
           menu.addItem((item) =>
             item
-              .setTitle("Export recipe as Cooklang")
+              .setTitle(t("menu.exportCooklang"))
               .setIcon("file-text")
               .onClick(() => void this.exportRecipe(target, "cooklang")),
+          );
+          menu.addItem((item) =>
+            item
+              .setTitle(t("menu.exportPdf"))
+              .setIcon("file-down")
+              .onClick(() => void this.openExportPdfModal(target)),
           );
         }
       }),
@@ -1618,7 +1668,7 @@ export default class RecipeVault extends Plugin {
     // Command to create a new manual recipe from the current template
     this.addCommand({
       id: c.CMD_NEW_RECIPE_STUB,
-      name: "Add recipe (manual)",
+      name: t("cmd.newRecipeStub"),
       callback: () => {
         new NewRecipeModal(this.app, (recipeName) => {
           void this.createRecipeStub(recipeName);
@@ -1629,7 +1679,7 @@ export default class RecipeVault extends Plugin {
     // Only in the palette with nutrition turned on.
     this.addCommand({
       id: c.CMD_BACKFILL_NUTRITION,
-      name: "Fetch missing nutrition from source pages",
+      name: t("cmd.backfillNutrition"),
       checkCallback: (checking) => {
         if (!this.settings.showNutrition) return false;
         if (!checking) void this.backfillNutrition();
@@ -1641,7 +1691,7 @@ export default class RecipeVault extends Plugin {
     // turned off partway, so the run can be stopped.
     this.addCommand({
       id: c.CMD_STOP_NUTRITION,
-      name: "Stop fetching nutrition",
+      name: t("cmd.stopNutrition"),
       checkCallback: (checking) => {
         if (!this.nutritionRun) return false;
         if (!checking) this.nutritionRun.stopped = true;
@@ -1655,7 +1705,7 @@ export default class RecipeVault extends Plugin {
     // the body's `### Ingredients` section is the single source of truth.
     this.addCommand({
       id: c.CMD_BACKFILL_INGREDIENTS,
-      name: "Rebuild ingredient search index",
+      name: t("cmd.rebuildIngredientIndex"),
       callback: async () => {
         const files = getRecipeFiles(
           this.app.vault,
@@ -1663,10 +1713,10 @@ export default class RecipeVault extends Plugin {
           this.templateFilePath(),
         );
         if (files.length === 0) {
-          new Notice("No recipes found in the gallery folder.");
+          new Notice(t("notice.noRecipesInGallery"));
           return;
         }
-        new Notice(`Indexing ingredients for ${files.length} recipes…`);
+        new Notice(t("notice.indexingIngredients", { count: files.length }));
         this.ingredientIndex.clear();
         let cleaned = 0;
         for (const file of files) {
@@ -1700,8 +1750,9 @@ export default class RecipeVault extends Plugin {
         this.queuePersistIngredientIndex();
         this.refreshRecipeGalleryView();
         new Notice(
-          `Ingredient search ready — indexed ${files.length} recipes` +
-            (cleaned > 0 ? `, removed old frontmatter from ${cleaned}.` : "."),
+          cleaned > 0
+            ? t("notice.indexReadyCleaned", { count: files.length, cleaned })
+            : t("notice.indexReady", { count: files.length }),
         );
       },
     });
@@ -1776,6 +1827,7 @@ export default class RecipeVault extends Plugin {
       settings.DEFAULT_SETTINGS,
       (await this.loadData()) as Partial<settings.PluginSettings>,
     );
+    setLocale(this.settings.uiLanguage);
 
     // The body image used to be a raw `({{image}})` link, which breaks when the
     // attachment folder has a space in it (#18). Patch just that token.
@@ -1818,25 +1870,22 @@ export default class RecipeVault extends Plugin {
    */
   async backfillNutrition(): Promise<void> {
     if (this.nutritionRun) {
-      new Notice("Already fetching nutrition.");
+      new Notice(t("notice.alreadyFetchingNutrition"));
       return;
     }
     const targets = await this.nutritionTargets();
     if (targets.length === 0) {
-      new Notice(
-        "Every recipe with a source link already has its nutrition and servings.",
-      );
+      new Notice(t("notice.allNutritionDone"));
       return;
     }
 
-    const count = `${targets.length} recipe${targets.length === 1 ? "" : "s"}`;
     new ConfirmModal(this.app, {
-      title: "Fetch missing nutrition",
+      title: t("notice.fetchNutritionTitle"),
       message:
-        `${count} ${targets.length === 1 ? "has" : "have"} a source link but no nutrition, servings or serving size. ` +
-        "This loads each source page, one at a time, and adds what it finds to the frontmatter. " +
-        'Nothing that\'s already there changes. To stop partway, run "Stop fetching nutrition".',
-      confirmText: "Fetch nutrition",
+        targets.length === 1
+          ? t("notice.fetchNutritionMessageOne")
+          : t("notice.fetchNutritionMessageMany", { count: targets.length }),
+      confirmText: t("notice.fetchNutritionConfirm"),
       onConfirm: () => void this.runNutritionBackfill(targets),
     }).open();
   }
@@ -1889,7 +1938,11 @@ export default class RecipeVault extends Plugin {
       for (let i = 0; i < targets.length && !run.stopped; i++) {
         const { file, url, title } = targets[i];
         progress.setMessage(
-          `Fetching nutrition ${i + 1} of ${targets.length}: ${title}`,
+          t("notice.fetchingNutritionProgress", {
+            current: i + 1,
+            total: targets.length,
+            title,
+          }),
         );
         try {
           const recipes = await core.fetchRecipes(url, this.httpPort, options);
@@ -1928,13 +1981,20 @@ export default class RecipeVault extends Plugin {
     }
 
     const parts = [
-      `Updated ${added} recipe${added === 1 ? "" : "s"}`,
+      added === 1
+        ? t("notice.nutritionUpdatedOne")
+        : t("notice.nutritionUpdatedMany", { count: added }),
       missing
-        ? `${missing} source page${missing === 1 ? " had" : "s had"} nothing to add`
+        ? missing === 1
+          ? t("notice.nutritionMissingOne")
+          : t("notice.nutritionMissingMany", { count: missing })
         : "",
-      failed ? `${failed} couldn't be loaded (the console has which)` : "",
+      failed ? t("notice.nutritionFailed", { count: failed }) : "",
     ].filter(Boolean);
-    new Notice(`${run.stopped ? "Stopped. " : ""}${parts.join(", ")}.`, 10000);
+    new Notice(
+      `${run.stopped ? t("notice.nutritionStopped") : ""}${parts.join(", ")}.`,
+      10000,
+    );
   }
 
   /**
@@ -1984,9 +2044,7 @@ export default class RecipeVault extends Plugin {
 
       // Avoid creating empty notes when no recipe schema is found.
       if (recipes?.length === 0) {
-        new Notice(
-          "No recipe data was found on that page. Try another URL or import manually.",
-        );
+        new Notice(t("notice.noRecipeData"));
         return;
       }
 
@@ -2165,7 +2223,7 @@ export default class RecipeVault extends Plugin {
       const msg = error instanceof Error ? error.message : String(error);
       // Longer dwell time (10s) so the actionable failure text is readable;
       // the default ~5s toast is easy to miss for a multi-sentence message.
-      new Notice(`Recipe import failed: ${msg}`, 10000);
+      new Notice(t("notice.importFailed", { error: msg }), 10000);
     }
   };
 
@@ -2184,7 +2242,7 @@ export default class RecipeVault extends Plugin {
         this.freeRecipePath(folder, safeName, "cook"),
         `---\ntitle: ${name}\n---\n\n`,
       );
-      new Notice(`Recipe "${name}" created.`);
+      new Notice(t("notice.recipeCreated", { name }));
       // Straight into the editor, since there's nothing to read yet.
       await this.app.workspace.getLeaf("tab").setViewState({
         type: c.VIEW_TYPE_COOKLANG,
@@ -2226,7 +2284,7 @@ export default class RecipeVault extends Plugin {
     await this.app.fileManager.processFrontMatter(file, (fm: JsonRecord) => {
       fm.source = "manual";
     });
-    new Notice(`Recipe "${name}" created.`);
+    new Notice(t("notice.recipeCreated", { name }));
     await this.app.workspace.openLinkText(file.path, "", true);
   };
 
@@ -2270,7 +2328,7 @@ export default class RecipeVault extends Plugin {
       if (this.settings.recipeFormat === "cooklang") {
         const file = await this.saveCooklangRecipe(recipe, opts);
         if (!opts.quiet) {
-          new Notice(`Recipe "${file.basename}" created.`);
+          new Notice(t("notice.recipeCreated", { name: file.basename }));
           await this.openRecipe(this.app.workspace.getLeaf("tab"), file);
         }
         return file;
@@ -2364,7 +2422,7 @@ export default class RecipeVault extends Plugin {
       });
 
       if (!opts.quiet) {
-        new Notice(`Recipe "${rawName || safeName}" created.`);
+        new Notice(t("notice.recipeCreated", { name: rawName || safeName }));
         await this.app.workspace.openLinkText(file.path, "", true);
       }
       return file;
@@ -2372,7 +2430,7 @@ export default class RecipeVault extends Plugin {
       if (opts.quiet) throw error;
       console.error("Recipe Vault: photo save failed", error);
       const msg = error instanceof Error ? error.message : String(error);
-      new Notice(`Recipe save failed: ${msg}`, 10000);
+      new Notice(t("notice.recipeSaveFailed", { error: msg }), 10000);
       return null;
     }
   }
@@ -2681,7 +2739,7 @@ export default class RecipeVault extends Plugin {
       const recipe = core.cooklangToJsonLd(raw, { name: file.basename });
       // The file name alone always makes a "recipe", so check for a body.
       if (!recipe.recipeIngredient && !recipe.recipeInstructions) {
-        return { error: `${file.name} has no ingredients or steps in it.` };
+        return { error: t("notice.cooklangNoBody", { name: file.name }) };
       }
       return {
         recipes: core.parseRecipesFromJsonLd([recipe], this.fetchOptions()),
@@ -2694,12 +2752,12 @@ export default class RecipeVault extends Plugin {
     try {
       json = JSON.parse(raw);
     } catch {
-      return { error: `${file.name} isn't valid JSON.` };
+      return { error: t("notice.invalidJsonFile", { name: file.name }) };
     }
     const recipes = core.parseRecipesFromJsonLd([json], this.fetchOptions());
     if (recipes.length === 0) {
       return {
-        error: `No schema.org Recipe found in ${file.name}. It needs a node with "@type": "Recipe".`,
+        error: t("notice.noSchemaRecipe", { name: file.name }),
       };
     }
     return { recipes, source: "jsonld" };
@@ -2728,12 +2786,14 @@ export default class RecipeVault extends Plugin {
       // saveParsedRecipe already notices each note it creates, so only say
       // something here when one file turned into several.
       if (saved > 1) {
-        new Notice(`Imported ${saved} recipes from ${file.name}.`);
+        new Notice(
+          t("notice.importedMultiple", { count: saved, name: file.name }),
+        );
       }
     } catch (error) {
       console.error(`Recipe Vault: ${format} import failed`, file.path, error);
       const msg = error instanceof Error ? error.message : String(error);
-      new Notice(`${format} import failed: ${msg}`, 10000);
+      new Notice(t("notice.formatImportFailed", { format, error: msg }), 10000);
     }
   };
 
@@ -2743,7 +2803,7 @@ export default class RecipeVault extends Plugin {
    */
   private async importRecipesFromFolder(folder: TFolder): Promise<void> {
     if (this.folderImportRunning) {
-      new Notice("A folder import is already running.");
+      new Notice(t("notice.folderImportRunning"));
       return;
     }
 
@@ -2755,21 +2815,18 @@ export default class RecipeVault extends Plugin {
     });
     files.sort((a, b) => a.path.localeCompare(b.path));
 
-    const name = folder.isRoot() ? "the vault" : folder.path;
+    const name = folder.isRoot() ? t("notice.theVault") : folder.path;
     if (files.length === 0) {
-      new Notice(`No .json or .cook recipe files in ${name}.`);
+      new Notice(t("notice.noImportableFiles", { name }));
       return;
     }
 
     if (files.length >= c.BULK_IMPORT_WARN_AT) {
+      const formattedCount = files.length.toLocaleString();
       new ConfirmModal(this.app, {
-        title: "Import a lot of recipes?",
-        message:
-          `${name} has ${files.length.toLocaleString()} recipe files. ` +
-          "Recipe Vault is meant for a personal collection, and the gallery " +
-          "gets slow with thousands of notes. You could import the folders " +
-          "you actually cook from instead.",
-        confirmText: `Import all ${files.length.toLocaleString()}`,
+        title: t("notice.bulkImportTitle"),
+        message: t("notice.bulkImportMessage", { name, count: formattedCount }),
+        confirmText: t("notice.bulkImportConfirm", { count: formattedCount }),
         onConfirm: () => void this.runFolderImport(folder, files),
       }).open();
       return;
@@ -2809,7 +2866,10 @@ export default class RecipeVault extends Plugin {
     try {
       for (const [n, file] of files.entries()) {
         progress.setMessage(
-          `Importing recipes: ${n + 1} of ${files.length.toLocaleString()}`,
+          t("notice.folderImportProgress", {
+            current: n + 1,
+            total: files.length.toLocaleString(),
+          }),
         );
         try {
           const read = await this.readRecipesFromFile(file);
@@ -2857,10 +2917,14 @@ export default class RecipeVault extends Plugin {
     }
 
     const summary = [
-      `Imported ${imported.toLocaleString()} recipe${imported === 1 ? "" : "s"}`,
+      imported === 1
+        ? t("notice.folderImportedOne")
+        : t("notice.folderImportedMany", { count: imported.toLocaleString() }),
     ];
     if (skipped > 0) {
-      summary.push(`skipped ${skipped.toLocaleString()} already imported`);
+      summary.push(
+        t("notice.folderSkipped", { count: skipped.toLocaleString() }),
+      );
     }
     if (failures.length > 0) {
       const logPath = normalizePath(
@@ -2868,7 +2932,12 @@ export default class RecipeVault extends Plugin {
       );
       await this.writeImportErrors(logPath, failures);
       summary.push(
-        `${failures.length.toLocaleString()} file${failures.length === 1 ? "" : "s"} failed (see ${logPath})`,
+        failures.length === 1
+          ? t("notice.folderFailedOne", { path: logPath })
+          : t("notice.folderFailedMany", {
+              count: failures.length.toLocaleString(),
+              path: logPath,
+            }),
       );
     }
     new Notice(`${summary.join(", ")}.`, 15000);
@@ -2909,8 +2978,8 @@ export default class RecipeVault extends Plugin {
     failures: string[],
   ): Promise<void> {
     const body = [
-      `Recipe Vault couldn't import these files on ${new Date().toLocaleString()}.`,
-      "Fix them and run the folder import again. Recipes that already imported are skipped.",
+      t("notice.importErrorsHeader", { date: new Date().toLocaleString() }),
+      t("notice.importErrorsHint"),
       "",
       ...failures.map((line) => `- ${line}`),
       "",
@@ -2952,8 +3021,8 @@ export default class RecipeVault extends Plugin {
       if (!recipe.recipeIngredient && !recipe.recipeInstructions) {
         new Notice(
           fromCooklang
-            ? `${file.basename} has no ingredients or steps to export.`
-            : `${file.basename} has no Ingredients or Instructions section to export.`,
+            ? t("notice.exportNoCooklangContent", { name: file.basename })
+            : t("notice.exportNoMarkdownContent", { name: file.basename }),
         );
         return;
       }
@@ -2981,12 +3050,360 @@ export default class RecipeVault extends Plugin {
         await this.app.vault.create(outPath, body);
       }
 
-      new Notice(`Exported to ${outPath}`);
+      new Notice(t("notice.exportedTo", { path: outPath }));
     } catch (error) {
       console.error(`Recipe Vault: ${label} export failed`, file.path, error);
       const msg = error instanceof Error ? error.message : String(error);
-      new Notice(`${label} export failed: ${msg}`, 10000);
+      new Notice(
+        t("notice.exportFailed", { format: label, error: msg }),
+        10000,
+      );
     }
+  }
+
+  /**
+   * Open the share/export PDF modal for a recipe note or Cooklang file.
+   */
+  async openExportPdfModal(file: TFile): Promise<void> {
+    try {
+      const prepared = await this.prepareRecipePdfData(file);
+      if (!prepared) {
+        new Notice(t("pdfModal.noContent", { name: file.basename }));
+        return;
+      }
+
+      const { data, photoRef } = prepared;
+      const safeFileName =
+        (data.title || file.basename)
+          .replace(/"|\*|\\|\/|<|>|:|\?/g, "")
+          .trim() || file.basename;
+      let cachedPhoto: PdfImage | null | undefined;
+
+      new ExportPdfModal(this.app, {
+        title: data.title,
+        fileName: `${safeFileName}.pdf`,
+        scale: data.scale ?? 1,
+        hasPhoto: photoRef.length > 0,
+        hasNotes: (data.notes?.length ?? 0) > 0,
+        hasNutrition: data.nutrition != null,
+        defaultIncludeNutrition: this.settings.showNutrition,
+        onGenerate: async (choices: ExportPdfChoices) => {
+          let photo: PdfImage | null = null;
+          if (choices.includePhoto && photoRef) {
+            if (cachedPhoto === undefined) {
+              cachedPhoto = await this.loadPdfPhoto(file, photoRef);
+            }
+            photo = cachedPhoto;
+          }
+          return buildRecipePdf(
+            { ...data, photo },
+            {
+              pageSize: choices.pageSize,
+              includePhoto: choices.includePhoto,
+              includeNotes: choices.includeNotes,
+              includeNutrition: choices.includeNutrition,
+              locale: getLocale(),
+            },
+          );
+        },
+        onSaveToVault: async (pdfBytes: Uint8Array) => {
+          return this.savePdfToVault(file, pdfBytes);
+        },
+      }).open();
+    } catch (error) {
+      console.error("Recipe Vault: PDF export failed", file.path, error);
+      const msg = error instanceof Error ? error.message : String(error);
+      new Notice(t("pdfModal.exportFailed", { error: msg }), 10000);
+    }
+  }
+
+  /**
+   * Read a recipe file (`.md` or `.cook`) into the structured payload needed
+   * by {@link buildRecipePdf}, respecting the active recipe scale and
+   * supporting localized section headings (e.g. Portuguese).
+   */
+  async prepareRecipePdfData(
+    file: TFile,
+  ): Promise<{ data: RecipePdfData; photoRef: string } | null> {
+    const raw = await this.app.vault.read(file);
+    const factor = this.recipeScale(file);
+
+    if (isCooklangFile(file)) {
+      const scaled = core.scaleCooklang(core.parseCooklang(raw), factor);
+      const summary = readRecipeFile(file.path, raw, {
+        photoProperty: this.photoProperty(),
+      });
+      if (!summary) return null;
+      const scaledJson = core.cooklangToJsonLd(scaled, { name: file.basename });
+      const ingredients =
+        (scaledJson.recipeIngredient as string[] | undefined) ??
+        summary.ingredients;
+      const instructions = scaled.sections.flatMap((sec) =>
+        sec.steps.map((step) => step.text),
+      );
+      const instructionGroups = scaled.sections.flatMap((sec) =>
+        sec.steps.map(() => sec.name),
+      );
+      if (ingredients.length === 0 && instructions.length === 0) return null;
+      const sibling = cooklangPhotoFile(
+        this.app.vault,
+        file,
+        summary.photo,
+        this.app.metadataCache,
+      );
+      const photoRef = sibling ? sibling.path : summary.photo;
+      return {
+        data: {
+          title: summary.title || file.basename,
+          description:
+            typeof scaledJson.description === "string"
+              ? scaledJson.description
+              : "",
+          author: summary.author,
+          mealType: summary.mealType,
+          cuisine:
+            typeof scaledJson.recipeCuisine === "string"
+              ? scaledJson.recipeCuisine
+              : "",
+          cookTime: summary.cookTime,
+          servings: summary.servings,
+          sourceUrl: summary.sourceUrl,
+          scale: factor,
+          ingredients,
+          instructions,
+          instructionGroups,
+          notes: summary.notes,
+          nutrition: summary.nutrition,
+          servingSize: summary.servingSize,
+        },
+        photoRef,
+      };
+    }
+
+    const summary = readRecipeFile(file.path, raw, {
+      photoProperty: this.photoProperty(),
+    });
+    const outline = recipeOutline(raw);
+    const baseIngredients =
+      summary && summary.ingredients.length > 0
+        ? summary.ingredients
+        : outline.ingredients
+          ? ingredientLines(raw, outline.ingredients)
+          : [];
+    const ingredientGroups =
+      summary && summary.ingredients.length > 0 ? summary.ingredientGroups : [];
+
+    let instructions: string[];
+    let instructionGroups: string[];
+    if (summary && summary.instructions.length > 0) {
+      instructions = summary.instructions;
+      instructionGroups = summary.instructionGroups;
+    } else if (outline.instructions) {
+      const steps = cookSteps(raw, outline.instructions);
+      instructions = steps.map((s) => s.text);
+      instructionGroups = steps.map((s) => s.group);
+    } else {
+      instructions = [];
+      instructionGroups = [];
+    }
+
+    if (baseIngredients.length === 0 && instructions.length === 0) {
+      return null;
+    }
+
+    const notes =
+      summary && summary.notes.length > 0
+        ? summary.notes
+        : outline.notes
+          ? raw
+              .split("\n")
+              .slice(outline.notes.start + 1, outline.notes.end)
+              .map((l) => l.replace(/^\s*[-*]\s*/, "").trim())
+              .filter(Boolean)
+          : [];
+
+    const ingredients =
+      factor === 1
+        ? baseIngredients
+        : baseIngredients.map((line) => scaleIngredientLine(line, factor));
+
+    const description = this.extractNoteDescription(raw, outline);
+
+    return {
+      data: {
+        title: summary?.title || file.basename,
+        description,
+        author: summary?.author ?? "",
+        mealType: summary?.mealType ?? "",
+        cookTime: summary?.cookTime ?? "",
+        servings: summary?.servings ?? "",
+        sourceUrl: summary?.sourceUrl ?? "",
+        scale: factor,
+        ingredients,
+        ingredientGroups,
+        instructions,
+        instructionGroups,
+        notes,
+        nutrition: summary?.nutrition ?? null,
+        servingSize: summary?.servingSize ?? "",
+      },
+      photoRef: summary?.photo ?? "",
+    };
+  }
+
+  /** Extract the introductory description paragraph from a recipe note, if any. */
+  private extractNoteDescription(raw: string, outline: RecipeOutline): string {
+    const lines = raw.split("\n");
+    let start = 0;
+    if (lines[0]?.trim() === "---") {
+      const close = lines.findIndex(
+        (l, idx) => idx > 0 && /^(---|\.\.\.)\s*$/.test(l),
+      );
+      if (close > 0) start = close + 1;
+    }
+    const stops = [
+      outline.meta?.start,
+      outline.ingredients?.start,
+      outline.instructions?.start,
+      outline.notes?.start,
+    ].filter((n): n is number => typeof n === "number");
+    const end = stops.length > 0 ? Math.min(...stops) : lines.length;
+    const parts: string[] = [];
+    for (let i = start; i < end; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      if (line.startsWith("#")) continue;
+      if (/^(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]*\))$/.test(line)) continue;
+      if (line.startsWith(">")) continue;
+      parts.push(line);
+    }
+    return parts.join(" ");
+  }
+
+  /** Write PDF bytes next to the recipe note and open it in Obsidian. */
+  async savePdfToVault(file: TFile, pdfBytes: Uint8Array): Promise<string> {
+    const folder = file.parent?.path ?? "";
+    const outPath = normalizePath(
+      folder === "" || folder === "/"
+        ? `${file.basename}.pdf`
+        : `${folder}/${file.basename}.pdf`,
+    );
+    const copy = new Uint8Array(pdfBytes.byteLength);
+    copy.set(pdfBytes);
+    const buffer = copy.buffer;
+
+    const existing = this.app.vault.getAbstractFileByPath(outPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modifyBinary(existing, buffer);
+    } else {
+      await this.app.vault.createBinary(outPath, buffer);
+    }
+
+    const saved = this.app.vault.getAbstractFileByPath(outPath);
+    if (saved instanceof TFile) {
+      await this.app.workspace.getLeaf("tab").openFile(saved);
+    }
+    return outPath;
+  }
+
+  /** Load a recipe's local or remote photo as JPEG bytes ready for PDF embedding. */
+  private async loadPdfPhoto(
+    file: TFile,
+    photoRef: string,
+  ): Promise<PdfImage | null> {
+    try {
+      let buffer: ArrayBuffer | null = null;
+      if (/^https?:\/\//i.test(photoRef)) {
+        const res = await requestUrl({ url: photoRef, method: "GET" });
+        buffer = res.arrayBuffer;
+      } else {
+        const localFile = isCooklangFile(file)
+          ? cooklangPhotoFile(
+              this.app.vault,
+              file,
+              photoRef,
+              this.app.metadataCache,
+            )
+          : resolveImageFile(
+              file,
+              this.app.vault,
+              photoRef,
+              this.app.metadataCache,
+            );
+        if (localFile) {
+          buffer = await this.app.vault.readBinary(localFile);
+        }
+      }
+      if (!buffer || buffer.byteLength === 0) return null;
+      return await this.bufferToPdfImage(buffer);
+    } catch (err) {
+      console.warn("Recipe Vault: couldn't load recipe photo for PDF", err);
+      return null;
+    }
+  }
+
+  /** Convert any supported image buffer to a downscaled baseline RGB JPEG. */
+  private async bufferToPdfImage(
+    buffer: ArrayBuffer,
+  ): Promise<PdfImage | null> {
+    const type = this.detectImageType(buffer);
+    if (!type || type.ext === "svg") return null;
+
+    if (
+      typeof createImageBitmap === "function" &&
+      typeof activeDocument !== "undefined"
+    ) {
+      let bitmap: ImageBitmap | null = null;
+      try {
+        bitmap = await createImageBitmap(
+          new Blob([buffer], { type: type.mime }),
+        );
+        const maxEdge = 1200;
+        const longest = Math.max(bitmap.width, bitmap.height);
+        const scale = longest > maxEdge ? maxEdge / longest : 1;
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+
+        const canvas = createEl("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), "image/jpeg", 0.85),
+          );
+          if (blob) {
+            const jpeg = new Uint8Array(await blob.arrayBuffer());
+            const info = parseJpegInfo(jpeg);
+            if (info) {
+              return {
+                jpeg,
+                width: info.width,
+                height: info.height,
+                components: info.components,
+              };
+            }
+          }
+        }
+      } catch {
+        // Fall through to raw JPEG check below.
+      } finally {
+        bitmap?.close();
+      }
+    }
+
+    const raw = new Uint8Array(buffer);
+    const info = parseJpegInfo(raw);
+    if (!info) return null;
+    return {
+      jpeg: raw,
+      width: info.width,
+      height: info.height,
+      components: info.components,
+    };
   }
 
   private async fetchImage(

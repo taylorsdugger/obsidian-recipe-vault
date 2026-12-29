@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, TFile } from "obsidian";
+import { t } from "./i18n";
 import { isCooklangFile } from "./utils/recipeLoader";
 
 /** True for the file extensions the JSON-LD importer will read. */
@@ -27,7 +28,7 @@ export class PickRecipeFileModal extends FuzzySuggestModal<TFile> {
   constructor(app: App, onChoose: (file: TFile) => void) {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder("Pick a JSON-LD or Cooklang recipe file");
+    this.setPlaceholder(t("pickFileModal.placeholder"));
   }
 
   getItems(): TFile[] {

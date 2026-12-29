@@ -2,6 +2,7 @@ import de from "./de.json";
 import en from "./en.json";
 import es from "./es.json";
 import fr from "./fr.json";
+import pt from "./pt.json";
 
 /**
  * One language's title cleanup words. Every entry is a regex source, matched
@@ -26,4 +27,5 @@ export const TITLE_WORD_LISTS: Record<string, TitleWordList> = {
   en,
   es,
   fr,
+  pt,
 };

@@ -26,7 +26,8 @@ export interface ParsedRecipeSections {
  * The recipe's own section names. A heading with one of these names always
  * starts a new section, even when it's nested deeper than the one before it.
  */
-const RECIPE_SECTION_NAME = /^(ingredients?|instructions|notes?)$/i;
+const RECIPE_SECTION_NAME =
+  /^(ingredients?|ingredientes?|instructions|instru[çc][õo]es|modo\s+de\s+preparo|notes?|notas?|observa[çc][õo]es)$/i;
 
 /**
  * A heading line's level and text: `#### Preparation ##` is 4, "Preparation".

@@ -118,13 +118,21 @@ function blockAround(lines: string[], line: number): LineRange {
 export function recipeOutline(markdown: string): RecipeOutline {
   const lines = markdown.split("\n");
   const { headings, body } = scanHeadings(lines);
-  const ingredients = headingRange(headings, /\bingredients?\b/i, lines.length);
-  const instructions = headingRange(
+  const ingredients = headingRange(
     headings,
-    /\b(instructions|directions|method|steps|preparation)\b/i,
+    /\b(ingredients?|ingredientes?)\b/i,
     lines.length,
   );
-  const notes = headingRange(headings, /^notes?\b/i, lines.length);
+  const instructions = headingRange(
+    headings,
+    /\b(instructions|directions|method|steps|preparation|instru[çc][õo]es|modo\s+de\s+preparo|preparo)\b/i,
+    lines.length,
+  );
+  const notes = headingRange(
+    headings,
+    /^(notes?|notas?|observa[çc][õo]es)\b/i,
+    lines.length,
+  );
 
   // The hero and the callout belong to the top of the note, so they're only
   // looked for above the first of the recipe's own headings.

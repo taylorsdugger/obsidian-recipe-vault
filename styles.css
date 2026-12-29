@@ -1677,3 +1677,9 @@ select.rg-order-select.filtered {
   border-radius: 6px;
   display: block;
 }
+.recipe-pdf-scale-note {
+  margin: 0 0 var(--size-4-3);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-accent);
+}

@@ -13,6 +13,7 @@ import { TFile, TFolder } from "./obsidian-stub";
 export class FakeVault {
   readonly root = makeFolder("/", null);
   private readonly contents = new Map<string, string>();
+  private readonly binaries = new Map<string, ArrayBuffer>();
   private readonly byPath = new Map<string, TFile | TFolder>([
     ["/", this.root],
   ]);
@@ -61,9 +62,22 @@ export class FakeVault {
     return file;
   }
 
-  /** Binary files only need to exist here, so the bytes aren't kept. */
-  async createBinary(path: string, _data: ArrayBuffer): Promise<TFile> {
-    return this.create(path, "");
+  async createBinary(path: string, data: ArrayBuffer): Promise<TFile> {
+    const file = await this.create(path, "");
+    this.binaries.set(path, data);
+    return file;
+  }
+
+  async modifyBinary(file: TFile, data: ArrayBuffer): Promise<void> {
+    this.binaries.set(file.path, data);
+  }
+
+  async readBinary(file: TFile): Promise<ArrayBuffer> {
+    return this.binaries.get(file.path) ?? new ArrayBuffer(0);
+  }
+
+  binary(path: string): ArrayBuffer | undefined {
+    return this.binaries.get(path);
   }
 
   async read(file: TFile): Promise<string> {
@@ -187,6 +201,8 @@ export function makeFakeApp(vault: FakeVault) {
     workspace: {
       /** Every view state a test's code asked a leaf to open, in order. */
       opened: [] as { type: string; state: Record<string, unknown> }[],
+      /** Every file opened directly via `leaf.openFile(...)`. */
+      openedFiles: [] as TFile[],
       getLeaf() {
         return {
           setViewState: async (viewState: {
@@ -194,6 +210,9 @@ export function makeFakeApp(vault: FakeVault) {
             state: Record<string, unknown>;
           }) => {
             this.opened.push(viewState);
+          },
+          openFile: async (file: TFile) => {
+            this.openedFiles.push(file);
           },
         };
       },

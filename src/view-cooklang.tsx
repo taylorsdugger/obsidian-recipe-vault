@@ -17,6 +17,7 @@ import {
 } from "./components/CooklangRecipe";
 import { CookModeModal } from "./modal-cook";
 import { tabScrollTop } from "./recipe-note-layout";
+import { t } from "./i18n";
 import * as c from "./constants";
 import type RecipeVault from "./main";
 import {
@@ -51,8 +52,10 @@ export class CooklangView extends TextFileView {
     super(leaf);
     this.plugin = plugin;
     // Makes a markdown note from this file and leaves the file alone.
-    this.addAction("file-plus", "Make a markdown copy", () => this.import());
-    this.modeAction = this.addAction("pencil", "Edit", () =>
+    this.addAction("file-plus", t("menu.makeMarkdownCopy"), () =>
+      this.import(),
+    );
+    this.modeAction = this.addAction("pencil", t("recipe.edit"), () =>
       this.setMode(this.mode === "preview" ? "source" : "preview"),
     );
   }
@@ -72,9 +75,15 @@ export class CooklangView extends TextFileView {
     if (!file) return;
     menu.addItem((item) =>
       item
-        .setTitle("Export recipe as JSON-LD")
+        .setTitle(t("menu.exportJsonLd"))
         .setIcon("braces")
         .onClick(() => void this.plugin.exportRecipe(file, "jsonld")),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle(t("menu.exportPdf"))
+        .setIcon("file-down")
+        .onClick(() => void this.plugin.openExportPdfModal(file)),
     );
   }
 
@@ -230,7 +239,7 @@ export class CooklangView extends TextFileView {
     if (steps.length === 0) return;
     const file = this.file;
     const factor = this.scale();
-    const title = file?.basename ?? "Recipe";
+    const title = file?.basename ?? t("recipe.defaultTitle");
     new CookModeModal(this.app, {
       title: factor === 1 ? title : `${title} · ${scaleLabel(factor)}`,
       steps,
@@ -253,7 +262,10 @@ export class CooklangView extends TextFileView {
   private render(): void {
     const editing = this.mode === "source";
     setIcon(this.modeAction, editing ? "book-open" : "pencil");
-    this.modeAction.setAttribute("aria-label", editing ? "Read" : "Edit");
+    this.modeAction.setAttribute(
+      "aria-label",
+      editing ? t("recipe.read") : t("recipe.edit"),
+    );
 
     const container = this.contentEl;
     container.addClass("cooklang-view");
@@ -328,6 +340,9 @@ export class CooklangView extends TextFileView {
         onAddToList={() => void this.addCheckedToList()}
         onEdit={() => this.setMode("source")}
         onCook={() => this.openCookMode()}
+        onExportPdf={() => {
+          if (file) void this.plugin.openExportPdfModal(file);
+        }}
         showCook={this.plugin.settings.showCookButton}
         layout={this.layout}
         tab={this.tab}

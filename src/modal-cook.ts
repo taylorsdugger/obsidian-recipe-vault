@@ -1,4 +1,5 @@
 import { App, Component, Modal, setIcon } from "obsidian";
+import { t } from "./i18n";
 import { ConfirmModal } from "./modal-confirm";
 
 export interface CookModeStep {
@@ -74,7 +75,7 @@ export class CookModeModal extends Modal {
     const top = contentEl.createDiv({ cls: "recipe-cook-top" });
     const close = top.createEl("button", {
       cls: "recipe-cook-icon clickable-icon",
-      attr: { type: "button", "aria-label": "Close cook mode" },
+      attr: { type: "button", "aria-label": t("cook.closeAria") },
     });
     setIcon(close, "x");
     close.addEventListener("click", () => this.close());
@@ -102,7 +103,7 @@ export class CookModeModal extends Modal {
       body
         .createEl("button", {
           cls: "recipe-cook-all",
-          text: "Show all ingredients",
+          text: t("cook.showAllIngredients"),
           attr: { type: "button" },
         })
         .addEventListener("click", () => this.toggleSheet(true));
@@ -112,7 +113,7 @@ export class CookModeModal extends Modal {
     const foot = contentEl.createDiv({ cls: "recipe-cook-foot" });
     this.hintEl = foot.createDiv({ cls: "recipe-cook-hint" });
     setIcon(this.hintEl.createSpan(), "sun");
-    this.hintEl.createSpan({ text: "Screen stays on" });
+    this.hintEl.createSpan({ text: t("cook.screenStaysOn") });
     this.hintEl.hide();
 
     const nav = foot.createDiv({ cls: "recipe-cook-nav" });
@@ -129,10 +130,10 @@ export class CookModeModal extends Modal {
 
     this.sheetEl = contentEl.createDiv({ cls: "recipe-cook-sheet" });
     const sheetHead = this.sheetEl.createDiv({ cls: "recipe-cook-sheet-head" });
-    sheetHead.createEl("h4", { text: "Ingredients" });
+    sheetHead.createEl("h4", { text: t("recipe.ingredients") });
     const sheetClose = sheetHead.createEl("button", {
       cls: "recipe-cook-icon clickable-icon",
-      attr: { type: "button", "aria-label": "Hide ingredients" },
+      attr: { type: "button", "aria-label": t("cook.hideIngredientsAria") },
     });
     setIcon(sheetClose, "x");
     sheetClose.addEventListener("click", () => this.toggleSheet(false));
@@ -212,9 +213,9 @@ export class CookModeModal extends Modal {
     const { onMarkMade, title } = this.options;
     if (!onMarkMade) return;
     new ConfirmModal(this.app, {
-      title: "Mark as made?",
-      message: `That was the last step of ${title}. Count it as made today?`,
-      confirmText: "Mark as made",
+      title: t("cook.markMadeTitle"),
+      message: t("cook.markMadeMessage", { title }),
+      confirmText: t("recipe.markAsMade"),
       onConfirm: onMarkMade,
     }).open();
   }
@@ -233,7 +234,7 @@ export class CookModeModal extends Modal {
     this.labelEl.empty();
     this.labelEl.createSpan({
       cls: "recipe-cook-count",
-      text: `Step ${this.index + 1} of ${total}`,
+      text: t("cook.stepOfTotal", { current: this.index + 1, total }),
     });
     if (step?.group) {
       this.labelEl.createSpan({ cls: "recipe-cook-group", text: step.group });
@@ -249,7 +250,7 @@ export class CookModeModal extends Modal {
     if (step && step.uses.length > 0) {
       this.usesEl.createDiv({
         cls: "recipe-cook-caption",
-        text: "For this step",
+        text: t("cook.forThisStep"),
       });
       const pills = this.usesEl.createDiv({ cls: "recipe-cook-pills" });
       for (const use of step.uses) {
@@ -263,23 +264,31 @@ export class CookModeModal extends Modal {
     if (upcoming) {
       const label =
         upcoming.group && upcoming.group !== step?.group
-          ? `Next · Step ${this.index + 2} · ${upcoming.group}`
-          : `Next · Step ${this.index + 2}`;
+          ? t("cook.nextStepGroupLabel", {
+              next: this.index + 2,
+              group: upcoming.group,
+            })
+          : t("cook.nextStepLabel", { next: this.index + 2 });
       this.nextEl.createDiv({ cls: "recipe-cook-caption", text: label });
       const text = this.nextEl.createDiv({ cls: "recipe-cook-next-text" });
       this.options.renderText(upcoming.text, text, this.stepOwner);
     } else {
-      this.nextEl.createDiv({ cls: "recipe-cook-caption", text: "Last step" });
+      this.nextEl.createDiv({
+        cls: "recipe-cook-caption",
+        text: t("cook.lastStep"),
+      });
     }
 
     this.backButton.empty();
     setIcon(this.backButton.createSpan(), "chevron-left");
-    this.backButton.createSpan({ text: "Back" });
+    this.backButton.createSpan({ text: t("cook.back") });
     this.backButton.disabled = this.index === 0;
 
     const last = this.index >= total - 1;
     this.nextButton.empty();
-    this.nextButton.createSpan({ text: last ? "Done" : "Next step" });
+    this.nextButton.createSpan({
+      text: last ? t("cook.done") : t("cook.nextStep"),
+    });
     setIcon(this.nextButton.createSpan(), last ? "check" : "chevron-right");
   }
 }
