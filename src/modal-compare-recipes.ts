@@ -1,4 +1,5 @@
 import { App, Modal, TFile } from "obsidian";
+import { t } from "./i18n";
 import type { RecipeNote } from "./types/recipe";
 import type RecipeVault from "./main";
 
@@ -17,7 +18,7 @@ export class CompareRecipesModal extends Modal {
     contentEl.empty();
     modalEl.addClass("rg-compare-modal");
 
-    contentEl.createEl("h3", { text: "Compare recipes" });
+    contentEl.createEl("h3", { text: t("compare.title") });
 
     // Count how many recipes each ingredient appears in for diff highlighting
     const ingredientCounts = new Map<string, number>();
@@ -69,7 +70,7 @@ export class CompareRecipesModal extends Modal {
       meta.createSpan({ text: `✓ ${recipe.times_made}×` });
 
       const openBtn = card.createEl("button", {
-        text: "Open →",
+        text: t("compare.open"),
         cls: "compare-modal-open-btn",
       });
       openBtn.addEventListener("click", () => {
@@ -84,7 +85,7 @@ export class CompareRecipesModal extends Modal {
 
       if (recipe.ingredients.length > 0) {
         card.createEl("h4", {
-          text: "Ingredients",
+          text: t("recipe.ingredients"),
           cls: "compare-modal-ing-label",
         });
         const list = card.createEl("ul", { cls: "compare-modal-ing-list" });

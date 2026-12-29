@@ -12,6 +12,7 @@ import {
   stepScale,
   yieldLabel,
 } from "@recipe-vault/core";
+import { t } from "./i18n";
 import type RecipeVault from "./main";
 import {
   RecipeOutline,
@@ -39,6 +40,7 @@ export interface RecipeActions {
   addToList: (file: TFile) => void;
   askAi: (file: TFile) => void;
   cook: (file: TFile) => void;
+  exportPdf: (file: TFile) => void;
   /** Whether Ask AI is on. Off hides its buttons. */
   aiEnabled: () => boolean;
   /** Whether the Cook button shows. */
@@ -71,11 +73,11 @@ export function setAddCount(
   const text =
     count > 0
       ? short
-        ? `Add ${count} to list`
-        : `Add ${count} to shopping list`
+        ? t("recipe.addCountToList", { count })
+        : t("recipe.addCountToShoppingList", { count })
       : short
-        ? "Add to list"
-        : "Add checked to shopping list";
+        ? t("recipe.addToList")
+        : t("recipe.addCheckedToShoppingList");
   if (label) label.textContent = text;
   button.setAttribute("aria-label", text);
   button.disabled = count === 0;
@@ -88,26 +90,28 @@ export function buildRecipeActions(
   checked: number,
 ): HTMLElement {
   const row = createDiv({ cls: "recipe-note-actions" });
-  iconButton(row, "circle-check", "Mark as made", {
-    text: "Mark as made",
+  iconButton(row, "circle-check", t("recipe.markAsMade"), {
+    text: t("recipe.markAsMade"),
   }).addEventListener("click", () => actions.markMade(file));
-  const add = iconButton(row, "shopping-cart", "Add to shopping list", {
+  const add = iconButton(row, "shopping-cart", t("recipe.addToList"), {
     cls: "mod-cta recipe-add-button",
     text: "",
   });
   setAddCount(add, checked, false);
   add.addEventListener("click", () => actions.addToList(file));
   if (actions.aiEnabled()) {
-    iconButton(row, "message-circle", "Ask AI", {
-      text: "Ask AI",
+    iconButton(row, "message-circle", t("recipe.askAi"), {
+      text: t("recipe.askAi"),
     }).addEventListener("click", () => actions.askAi(file));
   }
   if (actions.cookEnabled()) {
-    iconButton(row, "flame", "Cook mode", { text: "Cook" }).addEventListener(
-      "click",
-      () => actions.cook(file),
-    );
+    iconButton(row, "flame", t("recipe.cookMode"), {
+      text: t("recipe.cook"),
+    }).addEventListener("click", () => actions.cook(file));
   }
+  iconButton(row, "file-down", t("recipe.exportPdf"), {
+    text: t("recipe.exportPdf"),
+  }).addEventListener("click", () => actions.exportPdf(file));
   return row;
 }
 
@@ -149,7 +153,7 @@ export function buildScaleControl(
 ): HTMLElement {
   const el = createDiv({
     cls: "recipe-scale",
-    attr: { role: "group", "aria-label": "Scale recipe" },
+    attr: { role: "group", "aria-label": t("recipe.scaleAria") },
   });
   el.dataset.servings = servings;
   const base = servingsOf(servings);
@@ -157,7 +161,7 @@ export function buildScaleControl(
 
   const down = el.createEl("button", {
     cls: "recipe-scale-step clickable-icon",
-    attr: { type: "button", "aria-label": "Scale down" },
+    attr: { type: "button", "aria-label": t("recipe.scaleDownAria") },
   });
   setIcon(down, "minus");
   const label = el.createEl("button", {
@@ -166,7 +170,7 @@ export function buildScaleControl(
   });
   const up = el.createEl("button", {
     cls: "recipe-scale-step clickable-icon",
-    attr: { type: "button", "aria-label": "Scale up" },
+    attr: { type: "button", "aria-label": t("recipe.scaleUpAria") },
   });
   setIcon(up, "plus");
 
@@ -179,13 +183,21 @@ export function buildScaleControl(
   return el;
 }
 
+function localizedYieldLabel(servings: string, factor: number): string {
+  const raw = yieldLabel(servings, factor);
+  if (raw.startsWith("Serves ")) {
+    return t("recipe.serves", { amount: raw.slice("Serves ".length) });
+  }
+  return raw;
+}
+
 /** Bring a control from `buildScaleControl` up to `factor`. */
 export function syncScaleControl(el: HTMLElement, factor: number): void {
   el.dataset.factor = String(factor);
   const servings = el.dataset.servings ?? "";
   const base = servingsOf(servings);
   const scaled = factor !== 1;
-  const text = yieldLabel(servings, factor) || scaleLabel(factor);
+  const text = localizedYieldLabel(servings, factor) || scaleLabel(factor);
 
   const label = el.querySelector<HTMLButtonElement>(".recipe-scale-label");
   if (label) {
@@ -200,7 +212,7 @@ export function syncScaleControl(el: HTMLElement, factor: number): void {
     label.disabled = !scaled;
     label.setAttribute(
       "aria-label",
-      scaled ? `${text}. Reset to as written` : text,
+      scaled ? t("recipe.scaleResetAria", { text }) : text,
     );
     label.toggleClass("is-scaled", scaled);
   }
@@ -522,7 +534,7 @@ export class RecipeNoteLayout extends Component {
     const total = ingredients ? taskLines(this.text, ingredients).length : 0;
     this.railEl
       ?.querySelector(".recipe-rail-count")
-      ?.setText(total ? `${checked} of ${total} picked` : "");
+      ?.setText(total ? t("recipe.pickedOfTotal", { checked, total }) : "");
 
     if (this.tabsEl) {
       this.tabsEl
@@ -576,7 +588,7 @@ export class RecipeNoteLayout extends Component {
     }
     if (body) {
       const head = next.createDiv({ cls: "recipe-rail-head" });
-      head.createEl("h3", { text: "Ingredients" });
+      head.createEl("h3", { text: t("recipe.ingredients") });
       head.createSpan({ cls: "recipe-rail-count" });
       next.append(this.plugin.recipeScaleControl(this.file));
       const list = next.createDiv({ cls: "recipe-rail-list" });
@@ -694,11 +706,11 @@ export class RecipeNoteLayout extends Component {
     const bar = createDiv({ cls: "recipe-tabs" });
     const track = bar.createDiv({
       cls: "recipe-tabs-track",
-      attr: { role: "tablist", "aria-label": "Recipe sections" },
+      attr: { role: "tablist", "aria-label": t("recipe.sectionsAria") },
     });
     for (const [tab, label] of [
-      ["ingredients", "Ingredients"],
-      ["steps", "Steps"],
+      ["ingredients", t("recipe.ingredients")],
+      ["steps", t("recipe.steps")],
     ] as const) {
       const button = track.createEl("button", {
         cls: "recipe-tab",
@@ -714,9 +726,9 @@ export class RecipeNoteLayout extends Component {
       button.addEventListener("click", () => this.setTab(tab));
     }
     if (this.actions.cookEnabled()) {
-      iconButton(bar, "flame", "Cook mode", {
+      iconButton(bar, "flame", t("recipe.cookMode"), {
         cls: "recipe-tabs-cook",
-        text: "Cook",
+        text: t("recipe.cook"),
       }).addEventListener("click", () => this.actions.cook(this.file));
     }
     preview.prepend(bar);
@@ -755,15 +767,18 @@ export class RecipeNoteLayout extends Component {
 
   private mountDock(preview: HTMLElement): void {
     const dock = createDiv({ cls: "recipe-dock" });
-    iconButton(dock, "circle-check", "Mark as made", {
+    iconButton(dock, "circle-check", t("recipe.markAsMade"), {
       cls: "recipe-dock-icon",
     }).addEventListener("click", () => this.actions.markMade(this.file));
     if (this.actions.aiEnabled()) {
-      iconButton(dock, "message-circle", "Ask AI", {
+      iconButton(dock, "message-circle", t("recipe.askAi"), {
         cls: "recipe-dock-icon",
       }).addEventListener("click", () => this.actions.askAi(this.file));
     }
-    const add = iconButton(dock, "shopping-cart", "Add to list", {
+    iconButton(dock, "file-down", t("recipe.exportPdf"), {
+      cls: "recipe-dock-icon",
+    }).addEventListener("click", () => this.actions.exportPdf(this.file));
+    const add = iconButton(dock, "shopping-cart", t("recipe.addToList"), {
       cls: "mod-cta recipe-add-button",
       text: "",
     });

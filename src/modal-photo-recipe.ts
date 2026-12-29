@@ -1,4 +1,5 @@
 import { App, Modal, Notice, Setting } from "obsidian";
+import { t } from "./i18n";
 import type { RecipeFromImageResult } from "./utils/openrouter";
 
 /** What the modal hands back to main.ts once the user saves. */
@@ -91,15 +92,19 @@ export class PhotoRecipeModal extends Modal {
   /* ------------------------- Step 1 — Capture ------------------------- */
 
   private renderCapture(el: HTMLElement): void {
-    el.createEl("h3", { text: "Add recipe from photo" });
+    el.createEl("h3", { text: t("photoModal.title") });
     el.createEl("p", {
       cls: "setting-item-description",
-      text: "Photograph or choose one or more pages of a recipe. Multiple photos are treated as pages of a single recipe.",
+      text: t("photoModal.desc"),
     });
 
-    new Setting(el).setName("Recipe photos").addButton((btn) =>
+    new Setting(el).setName(t("photoModal.photos")).addButton((btn) =>
       btn
-        .setButtonText(this.captures.length ? "Add more…" : "Choose photos…")
+        .setButtonText(
+          this.captures.length
+            ? t("photoModal.addMore")
+            : t("photoModal.choosePhotos"),
+        )
         .setCta()
         .onClick(() => this.pickImages()),
     );
@@ -110,12 +115,17 @@ export class PhotoRecipeModal extends Modal {
         const cell = grid.createDiv({ cls: "photo-recipe-thumb" });
         cell.createEl("img", {
           cls: "photo-recipe-thumb-img",
-          attr: { src: capture.previewUrl, alt: `Page ${index + 1}` },
+          attr: {
+            src: capture.previewUrl,
+            alt: t("photoModal.pageAlt", { page: index + 1 }),
+          },
         });
         const remove = cell.createEl("button", {
           cls: "photo-recipe-thumb-remove",
           text: "✕",
-          attr: { "aria-label": `Remove page ${index + 1}` },
+          attr: {
+            "aria-label": t("photoModal.removePageAria", { page: index + 1 }),
+          },
         });
         remove.addEventListener("click", () => {
           URL.revokeObjectURL(capture.previewUrl);
@@ -127,7 +137,7 @@ export class PhotoRecipeModal extends Modal {
 
     new Setting(el).addButton((btn) =>
       btn
-        .setButtonText("Extract recipe")
+        .setButtonText(t("photoModal.extract"))
         .setCta()
         .setDisabled(this.captures.length === 0 || this.extracting)
         .onClick(() => void this.extract()),
@@ -179,10 +189,7 @@ export class PhotoRecipeModal extends Modal {
       return { blob, dataUrl: await this.blobToDataUrl(blob) };
     } catch (err) {
       console.error("Recipe Vault: failed to read image", err);
-      new Notice(
-        `Couldn't process ${file.name}. If it's a HEIC photo, convert it to JPEG and try again.`,
-        8000,
-      );
+      new Notice(t("photoModal.prepareError", { name: file.name }), 8000);
       return null;
     }
   }
@@ -224,7 +231,7 @@ export class PhotoRecipeModal extends Modal {
   private async extract(): Promise<void> {
     if (!this.captures.length || this.extracting) return;
     this.extracting = true;
-    const notice = new Notice("Reading recipe from photo…", 0);
+    const notice = new Notice(t("photoModal.readingNotice"), 0);
     try {
       const result = await this.onExtract(
         this.captures.map((capture) => capture.dataUrl),
@@ -235,7 +242,7 @@ export class PhotoRecipeModal extends Modal {
     } catch (err) {
       console.error("Recipe Vault: photo extraction failed", err);
       const msg = err instanceof Error ? err.message : String(err);
-      new Notice(`Photo import failed: ${msg}`, 10000);
+      new Notice(t("photoModal.importFailed", { error: msg }), 10000);
     } finally {
       this.extracting = false;
       notice.hide();
@@ -248,20 +255,20 @@ export class PhotoRecipeModal extends Modal {
     const result = this.result;
     if (!result) return;
 
-    el.createEl("h3", { text: "Review the recipe" });
+    el.createEl("h3", { text: t("photoModal.reviewTitle") });
     el.createEl("p", {
       cls: "setting-item-description",
-      text: "Fix any misreads before saving. One ingredient or step per line.",
+      text: t("photoModal.reviewDesc"),
     });
 
-    new Setting(el).setName("Name").addText((text) => {
+    new Setting(el).setName(t("photoModal.name")).addText((text) => {
       text.setValue(result.name).onChange((v) => (result.name = v));
       text.inputEl.addClass("recipe-vault-input-full");
     });
 
     new Setting(el)
-      .setName("Ingredients")
-      .setDesc("One per line.")
+      .setName(t("photoModal.ingredients"))
+      .setDesc(t("photoModal.onePerLine"))
       .addTextArea((text) => {
         text
           .setValue(result.recipeIngredient.join("\n"))
@@ -271,8 +278,8 @@ export class PhotoRecipeModal extends Modal {
       });
 
     new Setting(el)
-      .setName("Instructions")
-      .setDesc("One step per line.")
+      .setName(t("photoModal.instructions"))
+      .setDesc(t("photoModal.oneStepPerLine"))
       .addTextArea((text) => {
         text
           .setValue(result.recipeInstructions.join("\n"))
@@ -281,12 +288,12 @@ export class PhotoRecipeModal extends Modal {
         text.inputEl.rows = 8;
       });
 
-    new Setting(el).setName("Total time").addText((text) => {
+    new Setting(el).setName(t("photoModal.totalTime")).addText((text) => {
       text.setValue(result.totalTime).onChange((v) => (result.totalTime = v));
       text.inputEl.addClass("recipe-vault-input-full");
     });
 
-    new Setting(el).setName("Yield").addText((text) => {
+    new Setting(el).setName(t("photoModal.yield")).addText((text) => {
       text
         .setValue(result.recipeYield)
         .onChange((v) => (result.recipeYield = v));
@@ -295,14 +302,14 @@ export class PhotoRecipeModal extends Modal {
 
     new Setting(el)
       .addButton((btn) =>
-        btn.setButtonText("← Back").onClick(() => {
+        btn.setButtonText(t("photoModal.back")).onClick(() => {
           this.step = 1;
           this.render();
         }),
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Next →")
+          .setButtonText(t("photoModal.next"))
           .setCta()
           .onClick(() => {
             // Validate live here rather than via setDisabled: the textarea
@@ -313,9 +320,7 @@ export class PhotoRecipeModal extends Modal {
               result.recipeIngredient.length === 0 ||
               result.recipeInstructions.length === 0
             ) {
-              new Notice(
-                "Add at least one ingredient and one step before continuing.",
-              );
+              new Notice(t("photoModal.validationError"));
               return;
             }
             this.step = 3;
@@ -327,15 +332,15 @@ export class PhotoRecipeModal extends Modal {
   /* --------------------------- Step 3 — Image ------------------------- */
 
   private renderImage(el: HTMLElement): void {
-    el.createEl("h3", { text: "Recipe image" });
+    el.createEl("h3", { text: t("photoModal.imageTitle") });
 
     new Setting(el)
-      .setName("Attach a photo")
-      .setDesc("The first captured photo is attached by default.")
+      .setName(t("photoModal.attachPhoto"))
+      .setDesc(t("photoModal.attachPhotoDesc"))
       .addDropdown((drop) => {
-        drop.addOption("captured", "Use the first captured photo");
-        drop.addOption("different", "Upload a different photo");
-        drop.addOption("none", "No image");
+        drop.addOption("captured", t("photoModal.useCaptured"));
+        drop.addOption("different", t("photoModal.uploadDifferent"));
+        drop.addOption("none", t("photoModal.noImage"));
         drop.setValue(this.imageChoice);
         drop.onChange((v) => {
           this.imageChoice = v as ImageChoice;
@@ -346,13 +351,16 @@ export class PhotoRecipeModal extends Modal {
     if (this.imageChoice === "captured" && this.captures[0]) {
       el.createEl("img", {
         cls: "photo-recipe-preview",
-        attr: { src: this.captures[0].previewUrl, alt: "Recipe photo" },
+        attr: {
+          src: this.captures[0].previewUrl,
+          alt: t("photoModal.recipePhotoAlt"),
+        },
       });
     }
 
     if (this.imageChoice === "different") {
-      new Setting(el).setName("Food photo").addButton((btn) =>
-        btn.setButtonText("Choose image…").onClick(() => {
+      new Setting(el).setName(t("photoModal.foodPhoto")).addButton((btn) =>
+        btn.setButtonText(t("photoModal.chooseImage")).onClick(() => {
           const input = createEl("input", {
             attr: { type: "file", accept: "image/*" },
           });
@@ -374,21 +382,24 @@ export class PhotoRecipeModal extends Modal {
       if (this.differentImage) {
         el.createEl("img", {
           cls: "photo-recipe-preview",
-          attr: { src: this.differentImage.previewUrl, alt: "Recipe photo" },
+          attr: {
+            src: this.differentImage.previewUrl,
+            alt: t("photoModal.recipePhotoAlt"),
+          },
         });
       }
     }
 
     new Setting(el)
       .addButton((btn) =>
-        btn.setButtonText("← Back").onClick(() => {
+        btn.setButtonText(t("photoModal.back")).onClick(() => {
           this.step = 2;
           this.render();
         }),
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Save recipe")
+          .setButtonText(t("photoModal.save"))
           .setCta()
           .onClick(() => this.submit()),
       );

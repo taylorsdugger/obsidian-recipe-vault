@@ -1,5 +1,6 @@
 import { ItemView, TFile, WorkspaceLeaf } from "obsidian";
 import { createRoot } from "react-dom/client";
+import { getLocale, t } from "./i18n";
 import {
   isSortMode,
   RecipeGallery,
@@ -74,7 +75,7 @@ export class RecipeGalleryView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "Recipe gallery";
+    return t("gallery.title");
   }
 
   getIcon(): string {
@@ -241,6 +242,7 @@ export class RecipeGalleryView extends ItemView {
 
     this.root.render(
       <RecipeGallery
+        locale={getLocale()}
         recipes={recipes}
         galleryFolder={galleryFolder}
         recipesElsewhereFolder={recipesElsewhereFolder}

@@ -16,10 +16,22 @@ import {
   primaryLanguage,
   TITLE_WORD_LISTS,
 } from "@recipe-vault/core";
+import {
+  localeName,
+  obsidianUiLanguage,
+  resolveLocale,
+  SUPPORTED_LOCALES,
+  t,
+} from "./i18n";
 import RecipeVault from "./main";
 import * as c from "./constants";
 
 export interface PluginSettings {
+  /**
+   * Interface language code (e.g. `"en"`, `"pt-BR"`). Blank follows Obsidian's
+   * own UI language.
+   */
+  uiLanguage: string;
   /**
    * How a recipe looks on a phone. Classic is the one scrolling page.
    * Kitchen splits it into Ingredients and Steps with a bar at the bottom.
@@ -98,6 +110,7 @@ export const LEGACY_AI_MODEL_PRESETS: Record<string, string> = {
 const AI_MODEL_OTHER = "__other__";
 
 export const DEFAULT_SETTINGS: PluginSettings = {
+  uiLanguage: "",
   mobileRecipeLayout: "classic",
   collapseRecipeProperties: true,
   showNutrition: false,
@@ -291,42 +304,65 @@ export class SettingsTab extends PluginSettingTab {
   private rows(): SettingRow[] {
     const saveImgDescription = createFragment();
     saveImgDescription.append(
-      "Save images imported by recipes. If empty, will follow: Files and links > new attachment location. See ",
+      t("settings.saveImg.descPrefix"),
       saveImgDescription.createEl("a", {
         href: "https://github.com/taylorsdugger/obsidian-recipe-vault#settings",
-        text: "README",
+        text: t("settings.readme"),
       }),
-      " for more info.",
+      t("settings.saveImg.descSuffix"),
     );
 
     const templateFileDescription = createFragment();
     templateFileDescription.append(
-      "A note in your vault to use as the template for new recipes. Leave it blank to use the template below. Create makes one from the template below. Keep it outside your recipe folder. See ",
+      t("settings.templateFile.descPrefix"),
       templateFileDescription.createEl("a", {
         href: "https://github.com/taylorsdugger/obsidian-recipe-vault#custom-templates",
-        text: "README",
+        text: t("settings.readme"),
       }),
-      " for more info.",
+      t("settings.templateFile.descSuffix"),
     );
 
     const templateDescription = createFragment();
     templateDescription.append(
-      "The template for new recipes when no template file is set. See ",
+      t("settings.recipeTemplate.descPrefix"),
       templateDescription.createEl("a", {
         href: "https://github.com/taylorsdugger/obsidian-recipe-vault#custom-templates",
-        text: "README",
+        text: t("settings.readme"),
       }),
-      " for more info.",
+      t("settings.recipeTemplate.descSuffix"),
     );
 
     return [
       {
-        name: "Recipe layout on small screens",
-        desc: "Classic is the recipe as one scrolling page. Kitchen splits it into Ingredients and Steps tabs, with bigger rows to tap and a bar at the bottom for adding to your list. Kitchen is used on phones and tablets, and on desktop when a recipe's pane is narrower than about 640px. On a wide pane the ingredients always sit in a column beside the steps.",
+        name: t("settings.language.name"),
+        desc: t("settings.language.desc"),
         render: (setting) => {
           setting.addDropdown((dropdown) => {
-            dropdown.addOption("classic", "Classic");
-            dropdown.addOption("kitchen", "Kitchen");
+            const detected = resolveLocale(obsidianUiLanguage());
+            dropdown.addOption(
+              "",
+              t("lang.matchObsidian", { language: localeName(detected) }),
+            );
+            for (const loc of SUPPORTED_LOCALES) {
+              dropdown.addOption(loc.code, loc.name);
+            }
+            dropdown.setValue(this.plugin.settings.uiLanguage);
+            dropdown.onChange(async (value) => {
+              this.plugin.settings.uiLanguage = value;
+              await this.plugin.saveSettings();
+              this.plugin.applyUiLanguageSetting();
+              this.renderLegacy();
+            });
+          });
+        },
+      },
+      {
+        name: t("settings.mobileLayout.name"),
+        desc: t("settings.mobileLayout.desc"),
+        render: (setting) => {
+          setting.addDropdown((dropdown) => {
+            dropdown.addOption("classic", t("settings.mobileLayout.classic"));
+            dropdown.addOption("kitchen", t("settings.mobileLayout.kitchen"));
             dropdown.setValue(this.plugin.settings.mobileRecipeLayout);
             dropdown.onChange(async (value) => {
               this.plugin.settings.mobileRecipeLayout =
@@ -338,8 +374,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Show nutrition",
-        desc: "Calories, protein, carbs and fat for each serving, under At a Glance. New imports get them from the recipe page, and Fetch missing nutrition from source pages fills in recipes you already have. Off by default.",
+        name: t("settings.showNutrition.name"),
+        desc: t("settings.showNutrition.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -353,8 +389,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Show Cook button",
-        desc: "The Cook button on a recipe, which opens cook mode. Turn it off to hide it. The Start cook mode command still works.",
+        name: t("settings.showCookButton.name"),
+        desc: t("settings.showCookButton.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -368,8 +404,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Collapse properties on recipes",
-        desc: "Fold a recipe's properties away when you open it, so the recipe comes first. Click Properties to open them. They fold again the next time you open the recipe.",
+        name: t("settings.collapseProperties.name"),
+        desc: t("settings.collapseProperties.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -382,15 +418,15 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Recipe save folder",
-        desc: "Default recipe import location. If empty, recipe will be imported in the Vault root.",
+        name: t("settings.folder.name"),
+        desc: t("settings.folder.desc"),
         render: (setting) => {
           let input: TextComponent;
           setting
             .addText((text) => {
               input = text;
               text
-                .setPlaceholder("Recipes")
+                .setPlaceholder(t("settings.folder.placeholder"))
                 .setValue(this.plugin.settings.folder)
                 .onChange(async (value) => {
                   this.plugin.settings.folder = value.trim();
@@ -398,7 +434,7 @@ export class SettingsTab extends PluginSettingTab {
                 });
             })
             .addButton((btn) =>
-              btn.setButtonText("Browse").onClick(() => {
+              btn.setButtonText(t("settings.browse")).onClick(() => {
                 new FolderSuggestModal(this.app, (path) => {
                   void (async () => {
                     this.plugin.settings.folder = path;
@@ -411,12 +447,12 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Save new recipes as",
-        desc: "Markdown notes use the recipe template below. Cooklang saves a .cook file, with its photo in the image folder below, or next to the file if that's blank. Recipes you already have stay as they are, and the gallery shows both.",
+        name: t("settings.recipeFormat.name"),
+        desc: t("settings.recipeFormat.desc"),
         render: (setting) => {
           setting.addDropdown((dropdown) => {
-            dropdown.addOption("markdown", "Markdown note");
-            dropdown.addOption("cooklang", "Cooklang file");
+            dropdown.addOption("markdown", t("settings.recipeFormat.markdown"));
+            dropdown.addOption("cooklang", t("settings.recipeFormat.cooklang"));
             dropdown.setValue(this.plugin.settings.recipeFormat);
             dropdown.onChange(async (value) => {
               this.plugin.settings.recipeFormat =
@@ -428,8 +464,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Save in currently opened file",
-        desc: "Imports the recipe into an active document. if no active document, the above save folder setting will apply.",
+        name: t("settings.saveInActiveFile.name"),
+        desc: t("settings.saveInActiveFile.desc"),
         // A .cook file can't go inside a markdown note.
         visible: () => this.plugin.settings.recipeFormat === "markdown",
         render: (setting) => {
@@ -444,7 +480,7 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Save images",
+        name: t("settings.saveImg.name"),
         desc: saveImgDescription,
         render: (setting) => {
           let input: TextComponent;
@@ -452,7 +488,7 @@ export class SettingsTab extends PluginSettingTab {
             .addText((text) => {
               input = text;
               text
-                .setPlaceholder("Recipes/images")
+                .setPlaceholder(t("settings.saveImg.placeholder"))
                 .setValue(this.plugin.settings.imgFolder)
                 .onChange(async (value) => {
                   this.plugin.settings.imgFolder = value.trim();
@@ -460,7 +496,7 @@ export class SettingsTab extends PluginSettingTab {
                 });
             })
             .addButton((btn) =>
-              btn.setButtonText("Browse").onClick(() => {
+              btn.setButtonText(t("settings.browse")).onClick(() => {
                 new FolderSuggestModal(this.app, (path) => {
                   void (async () => {
                     this.plugin.settings.imgFolder = path;
@@ -481,8 +517,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Save images in subdirectories",
-        desc: "Create a subdirectory for each recipe to store images. A parent directory needs to be set above.",
+        name: t("settings.saveImgSubdir.name"),
+        desc: t("settings.saveImgSubdir.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -495,7 +531,7 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Template file",
+        name: t("settings.templateFile.name"),
         desc: templateFileDescription,
         visible: () => this.plugin.settings.recipeFormat === "markdown",
         render: (setting) => {
@@ -504,7 +540,7 @@ export class SettingsTab extends PluginSettingTab {
             .addText((text) => {
               input = text;
               text
-                .setPlaceholder("Templates/Recipe.md")
+                .setPlaceholder(t("settings.templateFile.placeholder"))
                 .setValue(this.plugin.settings.recipeTemplateFile)
                 .onChange(async (value) => {
                   this.plugin.settings.recipeTemplateFile = value.trim();
@@ -512,7 +548,7 @@ export class SettingsTab extends PluginSettingTab {
                 });
             })
             .addButton((btn) =>
-              btn.setButtonText("Browse").onClick(() => {
+              btn.setButtonText(t("settings.browse")).onClick(() => {
                 new FileSuggestModal(this.app, (path) => {
                   void (async () => {
                     this.plugin.settings.recipeTemplateFile = path;
@@ -523,15 +559,17 @@ export class SettingsTab extends PluginSettingTab {
               }),
             )
             .addButton((btn) =>
-              btn.setButtonText("Create").onClick(async () => {
-                const path = await this.plugin.createTemplateFile();
-                if (path) input.setValue(path);
-              }),
+              btn
+                .setButtonText(t("settings.templateFile.create"))
+                .onClick(async () => {
+                  const path = await this.plugin.createTemplateFile();
+                  if (path) input.setValue(path);
+                }),
             );
         },
       },
       {
-        name: "Recipe template",
+        name: t("settings.recipeTemplate.name"),
         desc: templateDescription,
         visible: () => this.plugin.settings.recipeFormat === "markdown",
         cls: "settingsTemplateRow",
@@ -540,7 +578,7 @@ export class SettingsTab extends PluginSettingTab {
           setting
             .addButton((btn) =>
               btn
-                .setButtonText("Reset to default")
+                .setButtonText(t("settings.recipeTemplate.reset"))
                 .setClass("settingsTemplateButton")
                 .setCta()
                 .onClick(async () => {
@@ -561,8 +599,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Photo property",
-        desc: "The front matter property that holds a recipe's photo. Match what your template writes, so new notes don't get a second photo property. Blank means photo. Notes that only have photo still show their photo.",
+        name: t("settings.photoProperty.name"),
+        desc: t("settings.photoProperty.desc"),
         render: (setting) => {
           setting.addText((text) => {
             text
@@ -575,8 +613,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Decode entities",
-        desc: "We decode entities in the recipe to make it more readable in edit mode. If you don't want this, just turn it off here!",
+        name: t("settings.decodeEntities.name"),
+        desc: t("settings.decodeEntities.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -589,8 +627,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Proxy fallback for blocked imports",
-        desc: "If a recipe page blocks the import (e.g. a 403 from bot protection, most common on mobile), retry through public read proxies (jina.ai, then allorigins.win), with a few attempts each. This sends the recipe URL to a third-party service. Off by default.",
+        name: t("settings.proxyFallback.name"),
+        desc: t("settings.proxyFallback.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -603,15 +641,15 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Shopping list file",
-        desc: "Path to the file where checked ingredients are sent when using 'Add checked ingredients to shopping list'. Include a folder path to auto-create it (eg: Lists/Shopping List.md). Will be created if it doesn't exist.",
+        name: t("settings.shoppingListFile.name"),
+        desc: t("settings.shoppingListFile.desc"),
         render: (setting) => {
           let input: TextComponent;
           setting
             .addText((text) => {
               input = text;
               text
-                .setPlaceholder("eg: Shopping List.md")
+                .setPlaceholder(t("settings.shoppingListFile.placeholder"))
                 .setValue(this.plugin.settings.shoppingListFile)
                 .onChange(async (value) => {
                   this.plugin.settings.shoppingListFile =
@@ -620,7 +658,7 @@ export class SettingsTab extends PluginSettingTab {
                 });
             })
             .addButton((btn) =>
-              btn.setButtonText("Browse").onClick(() => {
+              btn.setButtonText(t("settings.browse")).onClick(() => {
                 new FileSuggestModal(this.app, (path) => {
                   void (async () => {
                     this.plugin.settings.shoppingListFile = path;
@@ -633,15 +671,15 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Recipe gallery folder",
-        desc: "Folder to display in the Recipe Gallery panel, including its subfolders. Leave blank to follow the Recipe save folder above (recommended). Set a folder only if you want the gallery to browse somewhere other than where recipes are saved.",
+        name: t("settings.galleryFolder.name"),
+        desc: t("settings.galleryFolder.desc"),
         render: (setting) => {
           let input: TextComponent;
           setting
             .addText((text) => {
               input = text;
               text
-                .setPlaceholder("Follows save folder")
+                .setPlaceholder(t("settings.galleryFolder.placeholder"))
                 .setValue(this.plugin.settings.recipeGalleryFolder)
                 .onChange(async (value) => {
                   this.plugin.settings.recipeGalleryFolder = value.trim();
@@ -649,7 +687,7 @@ export class SettingsTab extends PluginSettingTab {
                 });
             })
             .addButton((btn) =>
-              btn.setButtonText("Browse").onClick(() => {
+              btn.setButtonText(t("settings.browse")).onClick(() => {
                 new FolderSuggestModal(this.app, (path) => {
                   void (async () => {
                     this.plugin.settings.recipeGalleryFolder = path;
@@ -662,8 +700,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "AI features",
-        desc: "Ask AI on recipe notes and Add recipe from photo. Turn this off to hide both, along with the AI settings below.",
+        name: t("settings.aiFeatures.name"),
+        desc: t("settings.aiFeatures.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -678,13 +716,13 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "OpenRouter API key",
-        desc: "Used for Ask AI recipe edits and Add recipe from photo. Stored in this vault config as plain text.",
+        name: t("settings.openRouterKey.name"),
+        desc: t("settings.openRouterKey.desc"),
         visible: () => this.plugin.settings.aiFeatures,
         render: (setting) => {
           setting.addText((text) => {
             text
-              .setPlaceholder("Starts with sk-or-v1-")
+              .setPlaceholder(t("settings.openRouterKey.placeholder"))
               .setValue(this.plugin.settings.openRouterApiKey)
               .onChange(async (value) => {
                 this.plugin.settings.openRouterApiKey = value.trim();
@@ -697,15 +735,15 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "AI model ID",
-        desc: "Choose a default OpenRouter model for Ask AI. Prices are rough relative tiers.",
+        name: t("settings.aiModel.name"),
+        desc: t("settings.aiModel.desc"),
         visible: () => this.plugin.settings.aiFeatures,
         render: (setting) => {
           setting.addDropdown((dropdown) => {
             AI_MODEL_PRESETS.forEach((preset) => {
               dropdown.addOption(preset.id, preset.label);
             });
-            dropdown.addOption(AI_MODEL_OTHER, "Other (custom)");
+            dropdown.addOption(AI_MODEL_OTHER, t("settings.aiModel.other"));
             dropdown.setValue(
               this.usesCustomModel()
                 ? AI_MODEL_OTHER
@@ -724,14 +762,14 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Custom AI model ID",
-        desc: "Used when 'Other (custom)' is selected above. Format: provider/model.",
+        name: t("settings.aiCustomModel.name"),
+        desc: t("settings.aiCustomModel.desc"),
         visible: () =>
           this.plugin.settings.aiFeatures && this.usesCustomModel(),
         render: (setting) => {
           setting.addText((text) => {
             text
-              .setPlaceholder("Provider/model")
+              .setPlaceholder(t("settings.aiCustomModel.placeholder"))
               .setValue(this.plugin.settings.aiCustomModelId)
               .onChange(async (value) => {
                 this.plugin.settings.aiCustomModelId = value.trim();
@@ -744,9 +782,9 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "AI request timeout (ms)",
+        name: t("settings.aiTimeout.name"),
         visible: () => this.plugin.settings.aiFeatures,
-        desc: "Maximum wait time for Ask AI requests before timing out.",
+        desc: t("settings.aiTimeout.desc"),
         render: (setting) => {
           setting.addText((text) => {
             text
@@ -763,15 +801,13 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Custom AI system prompt",
+        name: t("settings.aiSystemPrompt.name"),
         visible: () => this.plugin.settings.aiFeatures,
-        desc: "Override the default AI instructions sent with every request. Leave blank to use the built-in default.",
+        desc: t("settings.aiSystemPrompt.desc"),
         render: (setting) => {
           setting.addTextArea((text) => {
             text
-              .setPlaceholder(
-                "Always suggest substitutions that are dairy-free.",
-              )
+              .setPlaceholder(t("settings.aiSystemPrompt.placeholder"))
               .setValue(this.plugin.settings.aiSystemPrompt)
               .onChange(async (value) => {
                 this.plugin.settings.aiSystemPrompt = value;
@@ -783,8 +819,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Remove filler words from titles",
-        desc: 'Strip words like "easy" and "best" from imported recipe titles. The list matches the recipe\'s language.',
+        name: t("settings.fillerWords.name"),
+        desc: t("settings.fillerWords.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -798,13 +834,13 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Filler words to keep",
-        desc: "Built-in words to leave in titles. Separate with commas or new lines.",
+        name: t("settings.keptFillerWords.name"),
+        desc: t("settings.keptFillerWords.desc"),
         visible: () => this.plugin.settings.useBuiltInFillerWords,
         render: (setting) => {
           setting.addTextArea((text) => {
             text
-              .setPlaceholder("Classic, crispy")
+              .setPlaceholder(t("settings.keptFillerWords.placeholder"))
               .setValue(this.plugin.settings.keptFillerWords)
               .onChange(async (value) => {
                 this.plugin.settings.keptFillerWords = value;
@@ -816,12 +852,12 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Extra filler words",
-        desc: "Your own words to remove from imported titles, in any language. Separate with commas or new lines.",
+        name: t("settings.extraFillerWords.name"),
+        desc: t("settings.extraFillerWords.desc"),
         render: (setting) => {
           setting.addTextArea((text) => {
             text
-              .setPlaceholder("Spicy, viral")
+              .setPlaceholder(t("settings.extraFillerWords.placeholder"))
               .setValue(this.plugin.settings.extraFillerWords)
               .onChange(async (value) => {
                 this.plugin.settings.extraFillerWords = value;
@@ -833,8 +869,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Filter vegan words",
-        desc: "When cleaning imported recipe titles, remove vegan-related words.",
+        name: t("settings.filterVegan.name"),
+        desc: t("settings.filterVegan.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -847,8 +883,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Filter gluten-free words",
-        desc: "When cleaning imported recipe titles, remove gluten-free-related words.",
+        name: t("settings.filterGlutenFree.name"),
+        desc: t("settings.filterGlutenFree.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle
@@ -861,13 +897,16 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Recipe language",
-        desc: "Which word lists to use when a recipe page doesn't say what language it's in. Most pages do.",
+        name: t("settings.recipeLanguage.name"),
+        desc: t("settings.recipeLanguage.desc"),
         render: (setting) => {
           setting.addDropdown((dropdown) => {
             const obsidian = obsidianLanguage();
             const obsidianName = TITLE_WORD_LISTS[obsidian]?.name ?? obsidian;
-            dropdown.addOption("", `Match Obsidian (${obsidianName})`);
+            dropdown.addOption(
+              "",
+              t("lang.matchObsidian", { language: obsidianName }),
+            );
             for (const [code, list] of Object.entries(TITLE_WORD_LISTS)) {
               dropdown.addOption(code, list.name);
             }
@@ -880,8 +919,8 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
-        name: "Debug mode",
-        desc: "Just adds some things to make dev life a little easier.",
+        name: t("settings.debug.name"),
+        desc: t("settings.debug.desc"),
         render: (setting) => {
           setting.addToggle((toggle) => {
             toggle

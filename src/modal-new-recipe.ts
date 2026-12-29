@@ -1,4 +1,5 @@
 import { App, Modal, Setting } from "obsidian";
+import { t } from "./i18n";
 
 export class NewRecipeModal extends Modal {
   recipeName: string;
@@ -13,10 +14,10 @@ export class NewRecipeModal extends Modal {
   onOpen() {
     const { contentEl } = this;
 
-    contentEl.createEl("p", { text: "Enter a name for your new recipe" });
+    contentEl.createEl("p", { text: t("newModal.prompt") });
 
-    new Setting(contentEl).setName("Recipe name").addText((text) => {
-      text.setPlaceholder("Grandma's apple pie");
+    new Setting(contentEl).setName(t("newModal.name")).addText((text) => {
+      text.setPlaceholder(t("newModal.placeholder"));
 
       text.onChange((value) => {
         this.recipeName = value;
@@ -35,7 +36,7 @@ export class NewRecipeModal extends Modal {
 
     new Setting(contentEl).addButton((btn) =>
       btn
-        .setButtonText("Create recipe")
+        .setButtonText(t("newModal.submit"))
         .setCta()
         .onClick(() => {
           this.close();

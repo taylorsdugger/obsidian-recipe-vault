@@ -33,7 +33,7 @@ Screenshots and a walkthrough of every feature: **[recipes.taylordugger.com](htt
 - 📸 **Add recipe from photo:** photograph a cookbook page or recipe card (or pick image files) and let AI vision transcribe it into a recipe note, with a verify/edit step before saving. Works on desktop and mobile.
 - ✍️ **Add recipes manually:** create a recipe note from scratch using the same template.
 - 🍳 **Cooklang support:** open `.cook` files in a recipe view, or have every new recipe saved as Cooklang instead of markdown. The gallery, search and shopping list work with both. See [Cooklang](#-cooklang).
-- 📦 **Import and export files:** turn JSON-LD (`.json`) and Cooklang (`.cook`) files into recipes one at a time or a whole folder at once, and export any recipe back out as either.
+- 📦 **Import and export files:** turn JSON-LD (`.json`) and Cooklang (`.cook`) files into recipes one at a time or a whole folder at once, export any recipe back out as either, or generate a clean shareable **PDF** (with optional photo, nutrition, notes, and active scaling) to share, download, or save in your vault.
 - 🖼️ **Recipe gallery:** browse your whole collection visually in a dedicated gallery view, markdown notes and `.cook` files together.
 - 🍽️ **Layouts that fit the screen:** on a wide pane the photo and ingredients sit in a column beside the steps. On a phone, the optional Kitchen layout splits a recipe into Ingredients and Steps tabs with a bar at the bottom. See [Reading a recipe](#-reading-a-recipe).
 - 👩‍🍳 **Cook mode:** one step at a time in big type, with the ingredients that step uses and the next step in view. The screen stays on while it's open.
@@ -43,7 +43,8 @@ Screenshots and a walkthrough of every feature: **[recipes.taylordugger.com](htt
 - 📅 **Mark as made:** track when you last made a recipe and how many times.
 - ➗ **Scale a recipe:** make a double batch, or six servings instead of four. The amounts change in the note, the `.cook` view and cook mode, and the shopping list gets the scaled amounts. See [Scaling a recipe](#scaling-a-recipe).
 - 🤖 **Ask AI for edits:** chat about a recipe and ask for changes like "make this dairy-free" or "scale to 2 servings" via OpenRouter (API key required). You review the change before it's applied. Markdown notes only for now.
-- 🧹 **Clean titles:** imported titles lose the filler, so "The Best Easy Weeknight Chili" comes in as "Chili". There are word lists for English, German, Spanish and French, picked by the recipe's language.
+- 🌍 **Internationalization (i18n):** localized interface with automatic Obsidian language detection (currently English and Brazilian Portuguese `pt-BR`, easy to extend with new languages via `src/i18n/`).
+- 🧹 **Clean titles:** imported titles lose the filler, so "The Best Easy Weeknight Chili" comes in as "Chili". There are word lists for English, German, Spanish, French, and Portuguese, picked by the recipe's language.
 - 🎨 **Customizable templates:** full Handlebars support so your notes look exactly how you want.
 - 🌗 **Fits your theme:** recipes take their colors, fonts and spacing from your Obsidian theme, light or dark.
 
@@ -112,6 +113,7 @@ To browse your recipes, click the **utensils icon** in the ribbon to open the Re
 | **Import recipes from folder**                  | Makes a recipe from every `.json` and `.cook` file in a folder. Also on a folder's right-click menu        |
 | **Export recipe as JSON-LD file**               | Writes the active recipe out as a `.json` file next to it. Works on notes and `.cook` files                |
 | **Export recipe as Cooklang file**              | Writes the active recipe note out as a `.cook` file next to it                                             |
+| **Export recipe as PDF**                        | Generates a shareable PDF of the active recipe to share, download, or save in your vault                   |
 | **Rebuild ingredient search index**             | Rebuilds the index that powers ingredient search in the gallery                                            |
 | **Fetch missing nutrition from source pages**   | Fills in nutrition, servings and serving size for recipes with a source link. Needs **Show nutrition** on  |
 
@@ -121,6 +123,7 @@ To browse your recipes, click the **utensils icon** in the ribbon to open the Re
 
 | Setting                                    | Description                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Interface language**                     | Language used for Recipe Vault's UI (settings, gallery, buttons, modals, notices). Defaults to Obsidian's language (`en` and `pt-BR` included). See [`src/i18n/README.md`](src/i18n/README.md) to contribute another language                                                                    |
 | **Recipe layout on small screens**         | **Classic** (default) is the recipe as one scrolling page. **Kitchen** splits it into Ingredients and Steps tabs with a bar at the bottom. Kitchen is used on phones and tablets, and on desktop when the recipe's pane is narrower than about 640px. See [Reading a recipe](#-reading-a-recipe) |
 | **Show nutrition**                         | Calories, protein, carbs and fat per serving under At a Glance, nutrition on new imports, and the command that fetches it for older recipes. Off by default. See [Nutrition](#nutrition)                                                                                                         |
 | **Show Cook button**                       | The Cook button on a recipe. On by default. Turn it off to hide it. **Start cook mode** still works                                                                                                                                                                                              |
@@ -151,7 +154,7 @@ To browse your recipes, click the **utensils icon** in the ribbon to open the Re
 
 > **Gallery is empty but you've imported recipes?** By default the gallery follows your **Recipe save folder**, so this shouldn't happen. If it does, you've set an explicit **Recipe gallery folder** that points somewhere other than where recipes are saved. Either clear that setting (blank = follow the save folder) or point it at your save folder, and your recipes will show up.
 
-> **Title words in your language.** The built-in filler word lists cover English, German, Spanish and French for now. Each language is one JSON file in [`packages/core/src/parse/title-words`](packages/core/src/parse/title-words). Fixing a word or adding a language is a small pull request you can make from GitHub's web editor, and the [README there](packages/core/src/parse/title-words/README.md) walks through it.
+> **Title words in your language.** The built-in filler word lists cover English, German, Spanish, French, and Portuguese for now. Each language is one JSON file in [`packages/core/src/parse/title-words`](packages/core/src/parse/title-words). Fixing a word or adding a language is a small pull request you can make from GitHub's web editor, and the [README there](packages/core/src/parse/title-words/README.md) walks through it.
 
 ---
 

@@ -14,6 +14,7 @@ export const CMD_RECIPE_FROM_PHOTO = "cmd-recipe-from-photo";
 export const CMD_IMPORT_JSONLD = "cmd-import-jsonld";
 export const CMD_EXPORT_JSONLD = "cmd-export-jsonld";
 export const CMD_EXPORT_COOKLANG = "cmd-export-cooklang";
+export const CMD_EXPORT_PDF = "cmd-export-pdf";
 export const CMD_IMPORT_FOLDER = "cmd-import-folder";
 export const CMD_COOK_MODE = "cmd-cook-mode";
 export const MANUAL_RECIPE_DEFAULT_FOLDER = "recipes";

@@ -1,10 +1,15 @@
 import { App, Modal, Platform, setIcon } from "obsidian";
 import {
+  describesServing,
   nutritionView,
+  servingsOf,
   sourceHost,
+  yieldLabel,
+  type NutrientKey,
   type Nutrition,
   type NutritionView,
 } from "@recipe-vault/core";
+import { t, type TranslationKey } from "./i18n";
 
 /** What a strip needs to know about its recipe besides the numbers. */
 export interface NutritionContext {
@@ -30,7 +35,81 @@ const MACRO_COLOR: Record<string, string> = {
   fat: "var(--color-green)",
 };
 
-const SHORT: Record<string, string> = { protein: "P", carbs: "C", fat: "F" };
+const NUTRIENT_LABEL_KEYS: Record<NutrientKey, TranslationKey> = {
+  calories: "nutrition.calories",
+  protein: "nutrition.protein",
+  carbs: "nutrition.carbs",
+  fat: "nutrition.fat",
+  fiber: "nutrition.fiber",
+  sugar: "nutrition.sugar",
+  sodium: "nutrition.sodium",
+};
+
+const SHORT_KEYS: Record<string, TranslationKey> = {
+  protein: "nutrition.short.protein",
+  carbs: "nutrition.short.carbs",
+  fat: "nutrition.short.fat",
+};
+
+function nutrientLabel(key: NutrientKey): string {
+  return t(NUTRIENT_LABEL_KEYS[key]);
+}
+
+function localizedShare(count: number): string {
+  if (count === 1) return t("nutrition.share.all");
+  if (count === 2) return t("nutrition.share.half");
+  if (count === 3) return t("nutrition.share.third");
+  if (count === 4) return t("nutrition.share.quarter");
+  return Number.isInteger(count) ? `1/${count}` : "";
+}
+
+function localizedServingText(
+  servings: string,
+  factor: number,
+  whole: boolean,
+  servingSize: string,
+): { servingNote: string; perLabel: string } {
+  const base = servingsOf(servings);
+  const label = yieldLabel(servings, factor);
+  if (!whole && describesServing(servingSize)) {
+    return {
+      servingNote: t("nutrition.servingIs", { size: servingSize }),
+      perLabel: t("nutrition.perServingWithDetail", { detail: servingSize }),
+    };
+  }
+  if (base === null || !label) {
+    return {
+      servingNote: whole ? "" : t("nutrition.unknownServings"),
+      perLabel: t("nutrition.perServingLower"),
+    };
+  }
+  const count = base * factor;
+  const spelled = label.match(/^(.+?)\s+servings?$/i);
+  const bare = label.startsWith("Serves ") || spelled !== null;
+  const amount = spelled
+    ? spelled[1]
+    : bare
+      ? label.slice("Serves ".length)
+      : label;
+  const yields = bare
+    ? t("nutrition.servesLower", { amount })
+    : t("nutrition.makesLower", { amount });
+  if (whole) {
+    return {
+      servingNote: bare
+        ? t("nutrition.wholeServingsNote", { amount })
+        : t("nutrition.wholeYieldNote", { amount }),
+      perLabel: t("nutrition.perServingWithDetail", { detail: yields }),
+    };
+  }
+  const share = localizedShare(count);
+  return {
+    servingNote: share
+      ? t("nutrition.servingNoteWithShare", { yields, share })
+      : t("nutrition.servingNotePlain", { yields }),
+    perLabel: t("nutrition.perServingWithDetail", { detail: yields }),
+  };
+}
 
 /** The one popover that's open, so opening another closes it. */
 let openPopover: { button: HTMLElement; close: () => void } | null = null;
@@ -61,28 +140,37 @@ export function buildNutritionStrip(ctx: NutritionContext): HTMLElement {
   if (view.calories) {
     const cal = button.createSpan({ cls: "recipe-nutrition-cal" });
     cal.createEl("b", { text: view.calories });
-    cal.appendText(" cal");
+    cal.appendText(` ${t("nutrition.calUnit")}`);
   }
   for (const row of view.rows.filter((r) => r.isMacro)) {
     const macro = button.createSpan({ cls: "recipe-nutrition-macro" });
     dot(macro, row.key);
     const long = macro.createSpan({ cls: "recipe-nutrition-long" });
     long.createEl("b", { text: row.amount });
-    long.appendText(` ${row.label.toLowerCase()}`);
+    long.appendText(` ${nutrientLabel(row.key).toLowerCase()}`);
     const short = macro.createSpan({ cls: "recipe-nutrition-short" });
     short.createEl("b", { text: row.amount.replace(" ", "") });
-    short.appendText(` ${SHORT[row.key]}`);
+    short.appendText(` ${t(SHORT_KEYS[row.key])}`);
   }
   // Only fiber, sugar or sodium: nothing for the line, so it just says what
   // it opens.
   if (!button.hasChildNodes()) {
-    button.createSpan({ cls: "recipe-nutrition-cal", text: "Nutrition" });
+    button.createSpan({
+      cls: "recipe-nutrition-cal",
+      text: t("nutrition.title"),
+    });
   }
   // One piece with the chevron, so a wrap never leaves it on a line alone.
   const end = button.createSpan({ cls: "recipe-nutrition-end" });
+  const { perLabel } = localizedServingText(
+    ctx.servings,
+    1,
+    false,
+    ctx.servingSize,
+  );
   end.createSpan({
     cls: "recipe-nutrition-per",
-    text: view.perLabel,
+    text: perLabel,
   });
   setIcon(
     end.createSpan({ cls: "recipe-nutrition-chevron mod-down" }),
@@ -138,7 +226,10 @@ function renderDetails(
     if (opts.title || view.canShowWhole) {
       const head = parent.createDiv({ cls: "recipe-nutrition-head" });
       if (opts.title) {
-        head.createSpan({ cls: "recipe-nutrition-title", text: "Nutrition" });
+        head.createSpan({
+          cls: "recipe-nutrition-title",
+          text: t("nutrition.title"),
+        });
       }
       if (view.canShowWhole) {
         segmented(head, whole, (next) => {
@@ -155,13 +246,21 @@ function renderDetails(
       });
       total.createSpan({
         cls: "recipe-nutrition-total-label",
-        text: `calories ${view.caption}`,
+        text: whole
+          ? t("nutrition.caloriesWholeRecipe")
+          : t("nutrition.caloriesPerServing"),
       });
     }
-    if (view.servingNote) {
+    const { servingNote } = localizedServingText(
+      ctx.servings,
+      ctx.scale(),
+      whole && view.canShowWhole,
+      ctx.servingSize,
+    );
+    if (servingNote) {
       parent.createDiv({
         cls: "recipe-nutrition-note",
-        text: view.servingNote,
+        text: servingNote,
       });
     }
     drawBar(parent, view);
@@ -170,16 +269,20 @@ function renderDetails(
       const el = rows.createDiv({ cls: "recipe-nutrition-row" });
       if (row.isMacro) dot(el, row.key);
       else el.createSpan({ cls: "recipe-nutrition-dot mod-empty" });
-      el.createSpan({ cls: "recipe-nutrition-row-label", text: row.label });
+      el.createSpan({
+        cls: "recipe-nutrition-row-label",
+        text: nutrientLabel(row.key),
+      });
       el.createSpan({ cls: "recipe-nutrition-row-amount", text: row.amount });
       el.createSpan({
         cls: "recipe-nutrition-row-percent",
         text: row.percent === null ? "" : `${row.percent}%`,
       });
     }
+    const host = sourceHost(ctx.sourceUrl);
     const foot = [
-      sourceHost(ctx.sourceUrl) ? `From ${sourceHost(ctx.sourceUrl)}` : "",
-      view.split ? "% of calories" : "",
+      host ? t("nutrition.fromHost", { host }) : "",
+      view.split ? t("nutrition.percentOfCalories") : "",
     ].filter(Boolean);
     if (foot.length > 0) {
       parent.createDiv({
@@ -193,9 +296,15 @@ function renderDetails(
 
 function drawBar(parent: HTMLElement, view: NutritionView): void {
   if (!view.split) return;
+  const breakdown = view.split
+    .map((m) => `${nutrientLabel(m.key).toLowerCase()} ${m.percent}%`)
+    .join(", ");
   const bar = parent.createDiv({
     cls: "recipe-nutrition-bar",
-    attr: { role: "img", "aria-label": view.splitLabel },
+    attr: {
+      role: "img",
+      "aria-label": t("nutrition.splitAria", { breakdown }),
+    },
   });
   for (const macro of view.split) {
     if (macro.percent === 0) continue;
@@ -213,11 +322,11 @@ function segmented(
 ): void {
   const track = parent.createDiv({
     cls: "recipe-nutrition-switch",
-    attr: { role: "group", "aria-label": "Show nutrition for" },
+    attr: { role: "group", "aria-label": t("nutrition.showForAria") },
   });
   for (const [value, label] of [
-    [false, "Per serving"],
-    [true, "Whole recipe"],
+    [false, t("nutrition.perServing")],
+    [true, t("nutrition.wholeRecipe")],
   ] as const) {
     const button = track.createEl("button", {
       text: label,
@@ -245,7 +354,7 @@ class NutritionPopover {
   ) {
     this.el = createDiv({
       cls: "popover recipe-nutrition-popover recipe-nutrition-details",
-      attr: { role: "dialog", "aria-label": "Nutrition" },
+      attr: { role: "dialog", "aria-label": t("nutrition.title") },
     });
   }
 
@@ -334,7 +443,7 @@ class NutritionSheet extends Modal {
   onOpen(): void {
     this.containerEl.addClass("recipe-nutrition-sheet-container");
     this.modalEl.addClass("recipe-nutrition-sheet");
-    this.setTitle("Nutrition");
+    this.setTitle(t("nutrition.title"));
     renderDetails(
       this.contentEl.createDiv({ cls: "recipe-nutrition-details" }),
       this.ctx,
