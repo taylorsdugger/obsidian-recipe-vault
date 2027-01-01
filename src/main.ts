@@ -62,6 +62,7 @@ import {
   isImportableRecipeFile,
 } from "./modal-pick-recipe-file";
 import {
+  type RecipeConnection,
   requestRecipeEditSuggestion,
   requestRecipeChatResponse,
   requestRecipeFromImage,
@@ -1097,13 +1098,8 @@ export default class RecipeVault extends Plugin {
     file: TFile,
     prompt: string,
   ): Promise<void> {
-    const apiKey = this.settings.openRouterApiKey?.trim();
-    if (!apiKey) {
-      new Notice("Set your OpenRouter API key in Recipe Vault settings first.");
-      return;
-    }
-
-    const model = this.resolveAiModelId();
+    const connection = this.recipeConnection();
+    if (!connection) return;
     const timeoutMs = Math.max(this.settings.aiTimeoutMs ?? 45000, 5000);
 
     // Read + parse the note fresh on every call so chat context and generated
@@ -1131,8 +1127,7 @@ export default class RecipeVault extends Plugin {
       async (messages) => {
         const parsed = await readRecipe();
         return requestRecipeChatResponse({
-          apiKey,
-          model,
+          ...connection,
           messages,
           recipeIngredient: parsed.recipeIngredient,
           recipeInstructions: parsed.recipeInstructions,
@@ -1146,8 +1141,7 @@ export default class RecipeVault extends Plugin {
         const loadingNotice = new Notice("Generating recipe edits...", 0);
         try {
           const suggestion = await requestRecipeEditSuggestion({
-            apiKey,
-            model,
+            ...connection,
             prompt: editPromptFromChat(messages),
             recipeIngredient: parsed.recipeIngredient,
             recipeInstructions: parsed.recipeInstructions,
@@ -1188,6 +1182,26 @@ export default class RecipeVault extends Plugin {
       },
       prompt,
     ).open();
+  }
+
+  private recipeConnection(): RecipeConnection | null {
+    if (this.settings.useLocalAi) {
+      const model = this.settings.localAiModel.trim();
+      const localBaseUrl = this.settings.localAiBaseUrl.trim();
+      if (!model || !localBaseUrl) {
+        new Notice(
+          "Set the local API base URL and model ID in Recipe Vault settings first.",
+        );
+        return null;
+      }
+      return { apiKey: "", model, localBaseUrl };
+    }
+    const cloudKey = this.settings.openRouterApiKey?.trim();
+    if (!cloudKey) {
+      new Notice("Set your OpenRouter API key in Recipe Vault settings first.");
+      return null;
+    }
+    return { apiKey: cloudKey, model: this.resolveAiModelId() };
   }
 
   private resolveAiModelId(): string {
@@ -1303,7 +1317,7 @@ export default class RecipeVault extends Plugin {
     });
 
     // Import a recipe by photographing a cookbook page / recipe card. Uses the
-    // same OpenRouter path as Ask AI: the vision model does OCR + structured
+    // same provider as Ask AI: the vision model does OCR + structured
     // extraction in one call, then the user verifies before saving.
     this.addCommand({
       id: c.CMD_RECIPE_FROM_PHOTO,
@@ -1311,21 +1325,14 @@ export default class RecipeVault extends Plugin {
       checkCallback: (checking) => {
         if (!this.settings.aiFeatures) return false;
         if (checking) return true;
-        const apiKey = this.settings.openRouterApiKey?.trim();
-        if (!apiKey) {
-          new Notice(
-            "Set your OpenRouter API key in Recipe Vault settings first.",
-          );
-          return;
-        }
-        const model = this.resolveAiModelId();
+        const connection = this.recipeConnection();
+        if (!connection) return;
         const timeoutMs = Math.max(this.settings.aiTimeoutMs ?? 45000, 5000);
         new PhotoRecipeModal(
           this.app,
           (images) =>
             requestRecipeFromImage({
-              apiKey,
-              model,
+              ...connection,
               images,
               timeoutMs,
               systemPrompt: this.settings.aiSystemPrompt,

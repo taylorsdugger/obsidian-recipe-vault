@@ -42,7 +42,7 @@ Screenshots and a walkthrough of every feature: **[recipes.taylordugger.com](htt
 - 🔁 **Compare recipes:** select multiple recipes and view them side by side, with shared and unique ingredients highlighted.
 - 📅 **Mark as made:** track when you last made a recipe and how many times.
 - ➗ **Scale a recipe:** make a double batch, or six servings instead of four. The amounts change in the note, the `.cook` view and cook mode, and the shopping list gets the scaled amounts. See [Scaling a recipe](#scaling-a-recipe).
-- 🤖 **Ask AI for edits:** chat about a recipe and ask for changes like "make this dairy-free" or "scale to 2 servings" via OpenRouter (API key required). You review the change before it's applied. Markdown notes only for now.
+- 🤖 **Ask AI for edits:** chat about a recipe and ask for changes like "make this dairy-free" or "scale to 2 servings" via OpenRouter or a local model. You review the change before it's applied. Markdown notes only for now.
 - 🧹 **Clean titles:** imported titles lose the filler, so "The Best Easy Weeknight Chili" comes in as "Chili". There are word lists for English, German, Spanish and French, picked by the recipe's language.
 - 🎨 **Customizable templates:** full Handlebars support so your notes look exactly how you want.
 - 🌗 **Fits your theme:** recipes take their colors, fonts and spacing from your Obsidian theme, light or dark.
@@ -106,7 +106,7 @@ To browse your recipes, click the **utensils icon** in the ribbon to open the Re
 | **Add checked ingredients to shopping list**    | Sends checked ingredients from the active recipe to your shopping list file                                |
 | **Clear checked items from shopping list**      | Removes completed items from your shopping list                                                            |
 | **Add recipe (manual)**                         | Creates a new recipe from a title prompt                                                                   |
-| **Add recipe from photo**                       | Transcribes a photographed cookbook page or recipe card into a new recipe (requires an OpenRouter API key) |
+| **Add recipe from photo**                       | Transcribes a photographed cookbook page or recipe card into a new recipe (requires a vision model) |
 | **Batch import recipes from URL list**          | Imports multiple recipes from a list of URLs (one per line) in the active note                             |
 | **Import recipe from JSON-LD or Cooklang file** | Pick a `.json` or `.cook` file in your vault and make a recipe from it                                     |
 | **Import recipes from folder**                  | Makes a recipe from every `.json` and `.cook` file in a folder. Also on a folder's right-click menu        |
@@ -138,7 +138,8 @@ To browse your recipes, click the **utensils icon** in the ribbon to open the Re
 | **Shopping list file**                     | Path to your shopping list note (created automatically if missing)                                                                                                                                                                                                                               |
 | **Recipe gallery folder**                  | The folder the Recipe Gallery browses, including its subfolders. **Leave blank to follow the Recipe save folder** (recommended). Set it only to browse a different folder                                                                                                                        |
 | **AI features**                            | On by default. Turn it off to hide the Ask AI button on recipe notes, the Add recipe from photo command, and the AI settings below                                                                                                                                                               |
-| **OpenRouter API key**                     | Required for Ask AI and Add recipe from photo                                                                                                                                                                                                                                                    |
+| **Use local AI** | Use the local API base URL and model ID for both chat and photo import. Off by default. |
+| **OpenRouter API key**                     | Required only when using OpenRouter                                                                                                                                                                                                                                                    |
 | **AI model ID**                            | Which model to use for Ask AI and Add recipe from photo (default: `google/gemini-3.5-flash-lite`)                                                                                                                                                                                                |
 | **AI request timeout (ms)**                | Timeout for AI requests (minimum 5000 ms)                                                                                                                                                                                                                                                        |
 | **Custom AI system prompt**                | Optional override for the built-in Ask AI instructions                                                                                                                                                                                                                                           |
@@ -400,7 +401,9 @@ To go the other way, right-click a recipe and choose **Export recipe as JSON-LD*
 
 Click **Ask AI** on a markdown recipe note to chat about it. Ask a question ("what can I use instead of fish sauce?") or ask for a change ("make this dairy-free", "scale to 2 servings"). When a reply suggests a change, an **Update the recipe** button appears under it. That shows what would change in the ingredients and steps, and nothing changes in your note until you apply it.
 
-This requires an [OpenRouter](https://openrouter.ai/) API key, which you can add in plugin settings.
+By default, add an [OpenRouter](https://openrouter.ai/) API key in plugin settings. To run on this device instead, turn on **Use local AI** and enter the exact **Local model ID** from your server. Set **Local API base URL** to `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio if using their default ports.
+
+Use a trusted, keyless Chat Completions server that runs the model locally and does not redirect or forward requests. Loopback refers to the device running Obsidian, including on mobile. Edits need JSON output and photo import also requires vision. A failed local request stops there. Turning off **Use local AI** restores your saved OpenRouter settings.
 
 <div align="center">
 
@@ -410,7 +413,7 @@ This requires an [OpenRouter](https://openrouter.ai/) API key, which you can add
 
 > **No OpenRouter key yet?** Sign up free at [openrouter.ai](https://openrouter.ai/), then grab a key from [openrouter.ai/keys](https://openrouter.ai/keys). It's pay-as-you-go (no subscription), and the default model costs well under a cent per request. Paste the key into **Recipe Vault settings → OpenRouter API key**.
 
-The default model is `google/gemini-3.5-flash-lite`. Any OpenRouter-compatible model ID can be used, and you can optionally override the built-in system prompt in settings.
+The default OpenRouter model is `google/gemini-3.5-flash-lite`. Any OpenRouter-compatible model ID can be used, and you can optionally override the built-in system prompt in settings.
 
 Don't want any of this? Turn off **AI features** in settings. That hides the Ask AI button, the Add recipe from photo command, and the AI settings.
 
@@ -424,7 +427,7 @@ No cookbook page? No problem. Run **Add recipe from photo** from the command pal
 2. **Verify:** the vision model transcribes the name, ingredients, instructions, time, and yield; edit the result before saving to fix any misreads.
 3. **Photo:** the captured photo is attached to the recipe by default, or choose a different image or none.
 
-This uses the same [OpenRouter](https://openrouter.ai/) API key and model as Ask AI, so no separate setup is required. There's no bundled OCR engine; the vision model does the transcription, so it works on mobile too.
+This uses the same provider and model as Ask AI. Choose a vision model that can return JSON.
 
 From my testing each recipe import from a cookbook costs under $0.001 on average (using Gemini 2.5 Flash Lite).
 
@@ -438,8 +441,7 @@ Recipe Vault is primarily local, but it can make network requests for the follow
 - **Proxy fallback (optional, off by default):** if an import is blocked and you enable this setting, the recipe URL is retried once through a public read proxy (allorigins.win), which sends that URL to a third-party service.
 - **Recipe image download (optional):** when enabled, recipe images referenced by imported recipes are downloaded into your vault. This includes the image URL in an imported JSON-LD file.
 - **Fetch missing nutrition (optional):** only runs when you start it, with **Show nutrition** on. It loads the source page of each recipe that's missing nutrition, one at a time, the same way a URL import does.
-- **Ask AI via OpenRouter (optional):** sends your prompt plus recipe ingredients/instructions to OpenRouter to generate suggestions. Requests include your configured OpenRouter API key.
-- **Add recipe from photo via OpenRouter (optional):** sends your captured/chosen photo(s) to OpenRouter for transcription. Requests include your configured OpenRouter API key.
+- **Ask AI and Add recipe from photo (optional)** send conversation and recipe details or the selected photos to OpenRouter by default. With **Use local AI** on, the plugin sends them to your loopback server without the OpenRouter key. Check that server's own routing before sending private notes.
 
 No ads are shown, and no telemetry is collected by Recipe Vault itself.
 
