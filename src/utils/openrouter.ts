@@ -5,7 +5,6 @@ import {
   cleanStringList,
   extractJsonBlock,
   openRouterContent,
-  openRouterErrorMessage as getErrorMessage,
   OPENROUTER_URL,
   parseChatPayload,
   parseSuggestionPayload,
@@ -21,9 +20,7 @@ import type {
 // left here is the request itself, through Obsidian's `requestUrl`.
 export type { ChatMessage, RecipeChatResult, RecipeEditSuggestion };
 
-export interface RecipeEditRequest {
-  apiKey: string;
-  model: string;
+export interface RecipeEditRequest extends RecipeConnection {
   prompt: string;
   recipeIngredient: string[];
   recipeInstructions: string[];
@@ -31,9 +28,7 @@ export interface RecipeEditRequest {
   systemPrompt?: string;
 }
 
-export interface RecipeChatRequest {
-  apiKey: string;
-  model: string;
+export interface RecipeChatRequest extends RecipeConnection {
   /** Full conversation history including the latest user message. */
   messages: ChatMessage[];
   /** Current recipe, passed as context so replies can be recipe-aware. */
@@ -44,62 +39,111 @@ export interface RecipeChatRequest {
   timeoutMs: number;
 }
 
-/** Post to OpenRouter and hand back the reply's text, or throw. */
+export interface RecipeConnection {
+  apiKey: string;
+  model: string;
+  /** Absence preserves existing OpenRouter requests. An empty local URL is an error. */
+  localBaseUrl?: string;
+}
+
+function localEndpoint(base: string): string {
+  const error = new Error(
+    "Set the local API base URL to a loopback address, e.g. http://127.0.0.1:11434/v1.",
+  );
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    throw error;
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw error;
+  const path = url.pathname.replace(/\/+$/, "");
+  url.pathname = path.endsWith("/chat/completions")
+    ? path
+    : path + "/chat/completions";
+  return url.href;
+}
+
 async function complete(
-  apiKey: string,
+  req: RecipeConnection & { timeoutMs: number },
   body: Record<string, unknown>,
-  timeoutMs: number,
+  vision = false,
 ): Promise<string> {
+  const local = req.localBaseUrl !== undefined;
+  const url =
+    req.localBaseUrl === undefined
+      ? OPENROUTER_URL
+      : localEndpoint(req.localBaseUrl);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (!local) headers.Authorization = `Bearer ${req.apiKey}`;
   const response = await Promise.race([
     requestUrl({
-      url: OPENROUTER_URL,
+      url,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify(body),
       throw: false,
     }),
     new Promise<never>((_resolve, reject) => {
       window.setTimeout(() => {
         reject(
-          new Error("AI request timed out. Try again with a simpler prompt."),
+          new Error(
+            vision
+              ? "AI request timed out. Try again or use fewer photos."
+              : "AI request timed out. Try again with a simpler prompt.",
+          ),
         );
-      }, timeoutMs);
+      }, req.timeoutMs);
     }),
   ]);
-
-  return openRouterContent(
-    response.status,
-    response.json as OpenRouterResponse | undefined,
-  );
+  const failed = response.status < 200 || response.status >= 300;
+  if (local && failed)
+    throw new Error(
+      `Local AI request failed (HTTP ${response.status}). Check the server and model ID.`,
+    );
+  const payload = response.json as OpenRouterResponse | undefined;
+  const choice = payload?.choices?.[0];
+  if (local && !choice?.message?.content?.trim())
+    throw new Error("Local AI returned an empty response.");
+  const content = openRouterContent(response.status, payload);
+  if (vision && choice?.finish_reason === "length") {
+    throw new Error(
+      "The recipe was too long for the model to finish. Try a model with a larger output limit, or split the recipe across fewer photos.",
+    );
+  }
+  return content;
 }
 
 export async function requestRecipeEditSuggestion(
   req: RecipeEditRequest,
 ): Promise<RecipeEditSuggestion> {
-  const content = await complete(
-    req.apiKey,
-    {
-      model: req.model,
-      messages: buildEditMessages(req),
-      temperature: 0.3,
-      response_format: { type: "json_object" },
-    },
-    req.timeoutMs,
-  );
+  const content = await complete(req, {
+    model: req.model,
+    messages: buildEditMessages(req),
+    temperature: 0.3,
+    response_format: { type: "json_object" },
+  });
   return parseSuggestionPayload(content);
 }
 
 export async function requestRecipeChatResponse(
   req: RecipeChatRequest,
 ): Promise<RecipeChatResult> {
-  const content = await complete(
-    req.apiKey,
-    { model: req.model, messages: buildChatMessages(req), temperature: 0.7 },
-    req.timeoutMs,
-  );
+  const content = await complete(req, {
+    model: req.model,
+    messages: buildChatMessages(req),
+    temperature: 0.7,
+  });
   return parseChatPayload(content);
 }
 
@@ -107,9 +151,7 @@ export async function requestRecipeChatResponse(
 // Vision request — transcribe a recipe from photo(s)
 // ---------------------------------------------------------------------------
 
-export interface RecipeFromImageRequest {
-  apiKey: string;
-  model: string;
+export interface RecipeFromImageRequest extends RecipeConnection {
   /** Base64 data URLs, e.g. "data:image/jpeg;base64,...". One per page. */
   images: string[];
   timeoutMs: number;
@@ -233,55 +275,22 @@ export async function requestRecipeFromImage(
     throw new Error("Add at least one photo before extracting the recipe.");
   }
 
-  const response = await Promise.race([
-    requestUrl({
-      url: "https://openrouter.ai/api/v1/chat/completions",
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${req.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: req.model,
-        messages: buildVisionMessages(req),
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        // Recipes can be long; without an explicit cap the completion can be
-        // truncated mid-JSON and fail to parse.
-        max_tokens: 4000,
-        // Transcription needs no chain-of-thought. Reasoning models (e.g.
-        // Gemini 2.5) otherwise spend the token budget on hidden reasoning and
-        // truncate the visible JSON. Ignored by non-reasoning models.
-        reasoning: { enabled: false },
-      }),
-      throw: false,
-    }),
-    new Promise<never>((_resolve, reject) => {
-      window.setTimeout(() => {
-        reject(
-          new Error("AI request timed out. Try again or use fewer photos."),
-        );
-      }, req.timeoutMs);
-    }),
-  ]);
-
-  const payload = response.json as OpenRouterResponse | undefined;
-
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(getErrorMessage(response.status, payload?.error?.message));
-  }
-
-  const choice = payload?.choices?.[0];
-  const content = choice?.message?.content;
-  if (!content?.trim()) {
-    throw new Error("OpenRouter returned an empty response.");
-  }
-
-  if (choice?.finish_reason === "length") {
-    throw new Error(
-      "The recipe was too long for the model to finish. Try a model with a larger output limit, or split the recipe across fewer photos.",
-    );
-  }
-
+  const content = await complete(
+    req,
+    {
+      model: req.model,
+      messages: buildVisionMessages(req),
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      // Recipes can be long; without an explicit cap the completion can be
+      // truncated mid-JSON and fail to parse.
+      max_tokens: 4000,
+      // OpenRouter-specific. A local server may reject unknown fields.
+      ...(req.localBaseUrl === undefined
+        ? { reasoning: { enabled: false } }
+        : {}),
+    },
+    true,
+  );
   return parseRecipeFromImagePayload(content);
 }

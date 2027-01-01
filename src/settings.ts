@@ -56,6 +56,9 @@ export interface PluginSettings {
   recipeGalleryFolder: string;
   /** Off hides Ask AI, Add recipe from photo, and the AI settings. */
   aiFeatures: boolean;
+  useLocalAi: boolean;
+  localAiBaseUrl: string;
+  localAiModel: string;
   openRouterApiKey: string;
   aiModelPreset: string;
   aiCustomModelId: string;
@@ -117,6 +120,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   shoppingListFile: "Shopping List.md",
   recipeGalleryFolder: "",
   aiFeatures: true,
+  useLocalAi: false,
+  localAiBaseUrl: "http://127.0.0.1:11434/v1",
+  localAiModel: "",
   openRouterApiKey: "",
   aiModelPreset: DEFAULT_AI_MODEL,
   aiCustomModelId: "",
@@ -678,9 +684,58 @@ export class SettingsTab extends PluginSettingTab {
         },
       },
       {
+        name: "Use local AI",
+        desc: "Send chats, edits and photos to a trusted server on this device. No OpenRouter key or fallback.",
+        visible: () => this.plugin.settings.aiFeatures,
+        render: (setting) => {
+          setting.addToggle((toggle) =>
+            toggle
+              .setValue(this.plugin.settings.useLocalAi)
+              .onChange(async (value) => {
+                this.plugin.settings.useLocalAi = value;
+                await this.plugin.saveSettings();
+                this.refresh();
+              }),
+          );
+        },
+      },
+      {
+        name: "Local API base URL",
+        desc: "Use an OpenAI-compatible server on localhost, 127.0.0.1 or [::1]. Include /v1.",
+        visible: () =>
+          this.plugin.settings.aiFeatures && this.plugin.settings.useLocalAi,
+        render: (setting) => {
+          setting.addText((text) =>
+            text
+              .setValue(this.plugin.settings.localAiBaseUrl)
+              .onChange(async (value) => {
+                this.plugin.settings.localAiBaseUrl = value.trim();
+                await this.plugin.saveSettings();
+              }),
+          );
+        },
+      },
+      {
+        name: "Local model ID",
+        desc: "Use the exact ID on your server. Photos require a vision model.",
+        visible: () =>
+          this.plugin.settings.aiFeatures && this.plugin.settings.useLocalAi,
+        render: (setting) => {
+          setting.addText((text) =>
+            text
+              .setValue(this.plugin.settings.localAiModel)
+              .onChange(async (value) => {
+                this.plugin.settings.localAiModel = value.trim();
+                await this.plugin.saveSettings();
+              }),
+          );
+        },
+      },
+      {
         name: "OpenRouter API key",
         desc: "Used for Ask AI recipe edits and Add recipe from photo. Stored in this vault config as plain text.",
-        visible: () => this.plugin.settings.aiFeatures,
+        visible: () =>
+          this.plugin.settings.aiFeatures && !this.plugin.settings.useLocalAi,
         render: (setting) => {
           setting.addText((text) => {
             text
@@ -699,7 +754,8 @@ export class SettingsTab extends PluginSettingTab {
       {
         name: "AI model ID",
         desc: "Choose a default OpenRouter model for Ask AI. Prices are rough relative tiers.",
-        visible: () => this.plugin.settings.aiFeatures,
+        visible: () =>
+          this.plugin.settings.aiFeatures && !this.plugin.settings.useLocalAi,
         render: (setting) => {
           setting.addDropdown((dropdown) => {
             AI_MODEL_PRESETS.forEach((preset) => {
@@ -727,7 +783,9 @@ export class SettingsTab extends PluginSettingTab {
         name: "Custom AI model ID",
         desc: "Used when 'Other (custom)' is selected above. Format: provider/model.",
         visible: () =>
-          this.plugin.settings.aiFeatures && this.usesCustomModel(),
+          this.plugin.settings.aiFeatures &&
+          !this.plugin.settings.useLocalAi &&
+          this.usesCustomModel(),
         render: (setting) => {
           setting.addText((text) => {
             text
